@@ -1,2 +1,84 @@
-# gen5w-wireless-aa
-Wireless Android Auto on the 2024 Ioniq 5 Gen5W (S5W_L) without USB warm-up or dongle: pure no-USB AA, 5 GHz AP autostart, and the wifi1b AP daemon. Text-only sources, scripts and deployment notes; no binaries.
+# AA pure no-USB + wifi1b — information package (no binaries)
+
+Text-only package for wireless Android Auto on a 2024 EU Ioniq 5
+Gen5W (S5W_L) head unit (rooted, x86-64 Linux). It contains the final,
+validated configuration of two components:
+
+1. **AA pure no-USB** — wireless Android Auto without a USB warm-up and
+   without a dongle: stock `AppProjection`, a patched
+   `liblinux-head-unit.so`, a plaintext relay on `:5277` to the AA core on
+   `:5278`, a 5 GHz AP, and boot-time autostart.
+2. **wifi1b** — the WiFi/AP daemon (source, config, HTTP API, AP automation,
+   fast 5 GHz bring-up, watchdog).
+
+No compiled artifacts, private keys, AP PSK, phone logs or signed vendor
+binaries are included. Build the helpers and extract the stock vendor
+components from the car/rootfs yourself (see `MANIFEST.md` and `DEPLOY.md`).
+
+## Validated final profile
+
+- Car boots with **`/rw_data/aa/aa_autostart_enable` absent** (gate off);
+  `AppProjection` loads the pure v5 lib and the vendor path creates the AA
+  interface + `TcpServer :5278`.
+- `aa-pure-ap.service` waits for wifi1b/core, starts the 5 GHz AP, then the
+  relay starts. The phone joins `IONIQ5-AP` and AA starts automatically.
+- AP start to 5180 MHz: **35 s** with the fast24+sleep2 script (2.4 GHz
+  bring-up, then immediate `import5` + `/carplay/restart` on 5 GHz).
+- Relay accepts the phone on `10.42.0.1:5277`; the core does the plaintext
+  version exchange, then TLS (core is TLS client, phone is TLS server).
+- A 15-minute session was validated (video 1920x1080, audio/input,
+  `ivi_errors=0`). A fresh reboot resets a stale IVI surface; a normal phone
+  reconnect can recover after a drop.
+
+## Package contents
+
+| File | Purpose |
+|---|---|
+| `AA-PURE-NOUSB.md` | AA transport, lib patches, relay, gate, IVI surface |
+| `WIFI1B.md` | wifi1b source/build, HTTP API, AP modes, fast24, boot service |
+| `DEPLOY.md` | build/install/configure/test/rollback |
+| `TROUBLESHOOTING.md` | field failures and final fixes |
+| `MANIFEST.md` | file inventory, expected references, what is absent |
+| `scripts/` | runtime scripts and full source for the helpers |
+| `config/` | systemd units and `wifi1b.txt` sample |
+
+## What you must provide / customize
+
+- **Car access**: root SSH in client mode (the car uses dropbear on `2224`),
+  a USB recovery/failsafe stick, and a way to switch wifi1b back to `client`
+  (UI or API) when the AP is up.
+- **Stock vendor binaries** from the car/rootfs: `liblinux-head-unit.so`
+  (base SHA-256 `110481…`), `libreceiver-lib.so`, `AppProjection`, stock
+  `vbtd-51`, and the patched SPP-tap build. These are **not** in the package.
+- **Secrets**: your AP SSID/PSK, SSH key, and (for the shims) your phone's
+  AA device id / Bluetooth MAC. The package's AP PSK is a placeholder.
+- **Phone**: Android Auto wireless pairing already present; Wi-Fi free to
+  join the car AP; Bluetooth paired. USB adb is the most reliable log setup
+  during an AP test.
+
+## Safety
+
+- Back up every file before replacing it; keep the USB recovery stick.
+- Do not patch the signed `AppProjection` binary on disk. The AA changes are
+  in `liblinux-head-unit.so` (cave/patches) and user-space helpers.
+- Do not touch the Broadcom driver/firmware. AP bring-up is slow (~15–20 s
+  per band); that is the floor.
+- Keep `rootfs` read-only after installs. Keep the vendor library backup and
+  the working bridge/vbtd backups.
+- Do not create the gate file for the final pure profile. Do not add a
+  sink-id relocation.
+
+## Disclaimer
+
+Independent research tooling for a personally owned vehicle. This project is
+not affiliated with, endorsed by, or supported by Hyundai, Kia, Google, or any
+vendor. No vendor binaries, signing material, or credentials are distributed.
+Modifying a head unit can brick it or void warranties; everything is provided
+as-is, without warranty. Use at your own risk and keep a recovery path.
+
+Android Auto is a trademark of Google LLC. All other marks belong to their
+respective owners.
+
+## License
+
+AGPL-3.0-only. See `LICENSE`.

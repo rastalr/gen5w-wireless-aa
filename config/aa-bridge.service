@@ -1,0 +1,12 @@
+[Unit]
+Description=AA SPP bridge + ListenSPP keepalive
+After=ApplicationLauncher.service
+Wants=ApplicationLauncher.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /rw_data/aa/aa_autostart.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

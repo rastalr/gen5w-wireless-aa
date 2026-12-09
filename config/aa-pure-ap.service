@@ -1,0 +1,12 @@
+[Unit]
+Description=AA pure no-USB AP autostart
+After=aa-bridge.service wifi1b-daemon.service
+Wants=aa-bridge.service wifi1b-daemon.service
+
+[Service]
+Type=oneshot
+ExecStart=/rw_data/aa/aa_boot_ap.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

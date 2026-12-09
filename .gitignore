@@ -1,0 +1,22 @@
+# Build outputs
+scripts/wifi1b/src/wifi1b_daemon
+scripts/wifi1b/src/wifi1b_qmlpatch
+*.o
+*.a
+*.so
+*.pyc
+__pycache__/
+
+# Local helper binaries
+aa_relay
+aa_spp_bridge
+aaclient
+aaprobe
+
+# Runtime logs and local configuration/secrets
+*.log
+config.conf
+wifi1b.txt
+*.key
+*.pem
+*.tar.gz
