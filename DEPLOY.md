@@ -37,23 +37,23 @@ connectable tap `459d9147…` (car backup, later delta not in this repo).
 ## 2. Build wifi1b
 
 ```sh
-cd AA-WIFI1B-INFO-PACKAGE/scripts/wifi1b
+cd wifi1b
 make -C src           # static wifi1b_daemon + wifi1b_qmlpatch
 ```
 
-The source expects `../../common/radio_owner.h` (provided at
-`scripts/common/radio_owner.h` in this package),
-`scripts/wifi1b/scripts/build_id.py` (provided) and
+The source expects `../common/radio_owner.h` (provided at
+`wifi1b/common/radio_owner.h` in this package),
+`wifi1b/scripts/build_id.py` (provided) and
 `src/carplay/cp_network.h` (provided).
 
 Install (with backup, rootfs rw):
 
 ```sh
 cp /rw_data/wifi1b/wifi1b_daemon /rw_data/wifi1b/wifi1b_daemon.bak
-cp scripts/wifi1b/src/wifi1b_daemon /rw_data/wifi1b/wifi1b_daemon
+cp wifi1b/src/wifi1b_daemon /rw_data/wifi1b/wifi1b_daemon
 chmod 755 /rw_data/wifi1b/wifi1b_daemon
 # preserve /rw_data/wifi1b/config.conf, ssh/, status; install the unit if needed
-cp config/wifi1b-daemon.service /etc/systemd/system/
+cp wifi1b/config/wifi1b-daemon.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl restart wifi1b-daemon.service
 ```
@@ -64,7 +64,7 @@ keys/config with package defaults.
 
 ## 3. Configure the AP
 
-Import a full `wifi1b.txt` (sample in `config/wifi1b.txt.sample`):
+Import a full `wifi1b.txt` (sample in `wifi1b/config/wifi1b.txt.sample`):
 
 ```
 ssid=<HOME_SSID>
@@ -83,13 +83,13 @@ Place the file on the USB root (`/media/usb/wifi.txt`) and `POST /import`
 before the daemon starts. The AP SSID/PSK are consumed by the daemon; the AP
 script only re-imports the client SSID/PSK and the 5/36 band on each boot.
 
-The daemon source `ap_start()` is the wpa_supplicant path; see `WIFI1B.md`
+The daemon source `ap_start()` is the wpa_supplicant path; see `wifi1b/README.md`
 for the 30 s first-5 fallback and the fast24 workaround.
 
 ## 4. Build the AA pure lib
 
 ```sh
-cd AA-WIFI1B-INFO-PACKAGE
+cd gen5w-wireless-aa
 AA_APP_AUTOSTART=1 python3 scripts/aa-lib/build_liblinux_aa_tcp.py \
     <STOCK_LIB> /tmp/liblinux_pure_v5.so
 ```
@@ -125,7 +125,7 @@ gcc -O2 -static -o aa_relay  scripts/aa/aa_relay.c
 gcc -O2 -static -o aaclient  scripts/aa/aaclient.c
 gcc -O2 -static -o aaprobe   scripts/aa/aaprobe.c
 cc -std=c11 -O2 -static -Wall -Wextra -Werror -o aa_spp_bridge \
-   scripts/wifi1b/src/aa_spp_bridge.c
+   scripts/aa/aa_spp_bridge.c
 ```
 
 `aa_spp_bridge.c` reads `carplay_ssid`/`carplay_psk` from
@@ -167,7 +167,7 @@ The WPP handshake needs the patched `vbtd-51` SPP tap and the bridge:
 - Put the artifacts on the car in `/tmp/aa-deploy/`:
   `vbtd-51.patched` (or `vbtd-51.spp-tap.patched` /
   `vbtd-51.spp-tap-connectable.patched`) and `aa_spp_bridge`.
-- Run `scripts/wifi1b/build/install_spp_tap.sh` on the car as root. It backs
+- Run `scripts/aa/install_spp_tap.sh` on the car as root. It backs
   up the current `/tmp/vbtd`, installs the patched binary, restarts `vbtd`,
   reinstalls the `Android Auto` SPP listener, and starts the bridge +
   `aa_keepalive.sh`.

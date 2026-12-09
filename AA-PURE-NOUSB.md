@@ -47,7 +47,7 @@ Phone (AA, TCP client)
 - User-space helpers in `/rw_data/aa`:
   - `aa_relay` (source `scripts/aa/aa_relay.c`): `:5277` -> `:5278`,
     connect-on-accept, dedupe;
-  - `aa_spp_bridge` (source `scripts/wifi1b/src/aa_spp_bridge.c`): SPP-tap
+  - `aa_spp_bridge` (source `scripts/aa/aa_spp_bridge.c`): SPP-tap
     bridge for the WPP handshake; it reads the AP SSID/PSK from the wifi1b
     config and the BSSID from `wlan0` at startup;
   - patched `vbtd-51` with the SPP tap (`/run/iap2bt/{rx,tx}`), built with
@@ -146,7 +146,7 @@ gcc -O2 -static -o aaprobe   scripts/aa/aaprobe.c
   surface still requires a reboot.
 - **First 5 GHz AP start**: the wifi1b daemon tries 5 GHz and waits up to
   30 s before the 2.4 fallback. The fast24 script avoids that wait; see
-  `WIFI1B.md`.
+  `wifi1b/README.md`.
 
 ## 8. Rollback/management
 

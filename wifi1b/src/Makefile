@@ -7,7 +7,7 @@ BUILD_ID = $(shell python3 ../scripts/build_id.py)
 
 all: wifi1b_daemon wifi1b_qmlpatch
 
-wifi1b_daemon: wifi1b_daemon.c wifi1b_backend.inc ../../common/radio_owner.h FORCE
+wifi1b_daemon: wifi1b_daemon.c wifi1b_backend.inc ../common/radio_owner.h FORCE
 	$(CC) $(CFLAGS) -DWIFI_BUILD_ID='"$(BUILD_ID)"' $(LDFLAGS) -o $@ wifi1b_daemon.c
 
 wifi1b_qmlpatch: wifi1b_qmlpatch.c FORCE

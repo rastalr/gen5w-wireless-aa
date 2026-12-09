@@ -35,13 +35,13 @@ components from the car/rootfs yourself (see `MANIFEST.md` and `DEPLOY.md`).
 | File | Purpose |
 |---|---|
 | `AA-PURE-NOUSB.md` | AA transport, lib patches, relay, gate, IVI surface |
-| `WIFI1B.md` | wifi1b source/build, HTTP API, AP modes, fast24, boot service |
+| `wifi1b/` | standalone wifi1b package: daemon, QML UI, config, sample |
 | `DEPLOY.md` | build/install/configure/test/rollback |
 | `TROUBLESHOOTING.md` | field failures and final fixes |
 | `MANIFEST.md` | file inventory, expected references, what is absent |
 | `REPRODUCIBILITY.md` | tested build steps, required stock files, hash caveats |
-| `scripts/` | runtime scripts and full source for the helpers |
-| `config/` | systemd units and `wifi1b.txt` sample |
+| `scripts/` | AA runtime scripts, lib sources and SPP/vbtd helpers |
+| `config/` | AA systemd units |
 
 ## What you must provide / customize
 

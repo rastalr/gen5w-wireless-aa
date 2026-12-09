@@ -50,7 +50,7 @@
 #include <sys/xattr.h>
 #include <time.h>
 #include <unistd.h>
-#include "../../common/radio_owner.h"
+#include "../common/radio_owner.h"
 #include "carplay/cp_network.h"
 
 #ifndef APP_DIR

@@ -14,17 +14,17 @@ git clone git@github.com:rastalr/gen5w-wireless-aa.git
 cd gen5w-wireless-aa
 
 # wifi1b daemon + QML patcher
-make -C scripts/wifi1b/src
+make -C wifi1b/src
 
 # AA helpers
 gcc -O2 -static -o aa_relay  scripts/aa/aa_relay.c
 gcc -O2 -static -o aaclient  scripts/aa/aaclient.c
 gcc -O2 -static -o aaprobe   scripts/aa/aaprobe.c
 cc -std=c11 -O2 -static -Wall -Wextra -Werror -o aa_spp_bridge \
-   scripts/wifi1b/src/aa_spp_bridge.c
+   scripts/aa/aa_spp_bridge.c
 
 # shell syntax
-for f in scripts/aa/*.sh scripts/wifi1b/build/*.sh; do sh -n "$f"; done
+for f in scripts/aa/*.sh; do sh -n "$f"; done
 ```
 
 All of the above succeed.
@@ -62,7 +62,7 @@ profile but is not bit-identical to `9236fb6e…`.
 
 ## SPP bridge
 
-`scripts/wifi1b/src/aa_spp_bridge.c` is the `/run/iap2bt/{rx,tx}` SPP-tap
+`scripts/aa/aa_spp_bridge.c` is the `/run/iap2bt/{rx,tx}` SPP-tap
 bridge. At startup it reads:
 
 - `carplay_ssid` and `carplay_psk` from `/rw_data/wifi1b/config.conf`;

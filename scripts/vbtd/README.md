@@ -21,7 +21,7 @@ The stock `vbtd-51` never requests the BSA UIPC RX channel (`UIPC_Ioctl(ch,
 - hooks `BrcmSpp_uipc_cback` and mirrors RX records to `/run/iap2bt/rx`;
 - starts a TX thread that reads `/run/iap2bt/tx` and calls `BrcmSpp_send`.
 
-The bridge (`scripts/wifi1b/src/aa_spp_bridge.c`) consumes those FIFOs.
+The bridge (`scripts/aa/aa_spp_bridge.c`) consumes those FIFOs.
 
 **Build**
 

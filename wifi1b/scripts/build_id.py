@@ -10,16 +10,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def build_id():
-    paths = [ROOT / "src/Makefile", ROOT.parent / "common/radio_owner.h",
-             ROOT.parent / "common/install_io.sh",
-             ROOT.parent / "common/runtime_cleanup.sh",
-             ROOT / "artifacts/accepted-qml-legacy.md5",
-             ROOT / "artifacts/systemd/60-connman-nodevice.conf"]
+    paths = [ROOT / "src/Makefile", ROOT / "common/radio_owner.h",
+             ROOT / "config/60-connman-nodevice.conf"]
     for directory, suffixes in [("src", {".c", ".h", ".inc"}),
                                 ("scripts", {".py", ".sh"}),
-                                ("artifacts/systemd", {".service"})]:
+                                ("config", {".conf", ".service", ".txt"})]:
         paths.extend(p for p in (ROOT / directory).rglob("*") if p.suffix in suffixes)
-    qml = ROOT / "artifacts/qml/AppHomeScreen/qml_eco3.0"
+    qml = ROOT / "qml/AppHomeScreen/qml_eco3.0"
     paths.append(qml / "HomeScreen/Wifi1bPage.qml")
     paths.extend((qml / "component").glob("Wifi1b*.qml"))
     digest = hashlib.sha256()

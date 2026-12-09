@@ -12,28 +12,35 @@ the same AP carries Android Auto.
 ## 1. Source layout in this package
 
 ```
-scripts/wifi1b/
+wifi1b/
   src/
     wifi1b_daemon.c        daemon, HTTP API, apply worker
     wifi1b_backend.inc     AP/client backend (ap_start, wpa, DHCP, probes)
     wifi1b_qmlpatch.c      additive QML UI patcher
     Makefile               builds wifi1b_daemon + wifi1b_qmlpatch (static)
-    aa_spp_bridge.c        SPP-tap bridge source
     carplay/cp_network.h   read-only AP network parsers (daemon include)
+  common/radio_owner.h     required by wifi1b_daemon.c
   scripts/build_id.py      required by src/Makefile
-  build/                   SPP tap install/rollback scripts
-scripts/common/radio_owner.h   required by wifi1b_daemon.c
+  qml/AppHomeScreen/qml_eco3.0/HomeScreen/Wifi1bPage.qml
+  qml/AppHomeScreen/qml_eco3.0/component/Wifi1bButton.qml
+  qml/AppHomeScreen/qml_eco3.0/component/Wifi1bSwitch.qml
+  qml/AppHomeScreen/qml_eco3.0/component/Wifi1bTile.qml
+  config/wifi1b-daemon.service
+  config/60-wifi1b-foreground.conf, config/60-connman-nodevice.conf
+  config/wifi1b.txt.sample
+  assets/README.md         icons are not shipped (text-only)
+
 ```
 
-The daemon source uses `../../common/radio_owner.h`; from
-`scripts/wifi1b/src` this resolves to `scripts/common/radio_owner.h` in this
+The daemon source uses `../common/radio_owner.h`; from
+`wifi1b/src` this resolves to `wifi1b/common/radio_owner.h` in this
 package. `src/Makefile` also calls `../scripts/build_id.py`
-(`scripts/wifi1b/scripts/build_id.py`) and includes `carplay/cp_network.h`.
+(`wifi1b/scripts/build_id.py`) and includes `carplay/cp_network.h`.
 
 Build the daemon/qmlpatch:
 
 ```sh
-cd scripts/wifi1b
+cd wifi1b
 make -C src
 # outputs src/wifi1b_daemon and src/wifi1b_qmlpatch (static)
 ```
@@ -50,7 +57,7 @@ make -C src
 - `carplay_band`: `2.4`, `5` or `auto` (parsed to `cp_band` 1/2/0;
   default `cp_band=2`, `cp_channel=36`).
 - Config file: `/rw_data/wifi1b/config.conf`; sample:
-  `config/wifi1b.txt.sample`.
+  `wifi1b/config/wifi1b.txt.sample`.
 - The AP SSID/PSK/band/channel/btaddr/id are in the config. Use your own
   values; the package contains no PSK.
 
@@ -117,24 +124,16 @@ When the AP is up, `192.168.88.5` is not available. Manage via:
 - the USB recovery stick / `usb0` SSH;
 - `aa_ap_off.sh` (POST `/mode?value=client`) when reachable.
 
-## 6. SPP/WPP and the AP credentials
+## 6. AA/WPP bridge (separate)
 
-The pure-AA path needs the phone to learn `IONIQ5-AP` + PSK + the TCP endpoint.
-That is the job of the SPP/WPP bridge:
+The Android Auto SPP/WPP bridge is **not part of the wifi1b package**. It
+lives with the AA stack:
 
-- `scripts/wifi1b/src/aa_spp_bridge.c` (build with a direct static cc) reads
-  `carplay_ssid`/`carplay_psk` from `/rw_data/wifi1b/config.conf` and the
-  BSSID from `/sys/class/net/wlan0/address` at startup. No AP PSK or BSSID is
-  compiled in;
-- patched `vbtd-51` SPP tap (`/run/iap2bt/{rx,tx}`), built with
-  `scripts/vbtd/mkpatch.py` from stock `vbtd-51`, plus
-  `aa_autostart.sh`/`aa_keepalive.sh` to re-register the SPP listener and
-  restart the bridge after `vbtd` restarts;
-- The final car used a later connectable tap (`459d9147…`) built on the car;
-  the buildable tap is `7be16555…` and `aa_keepalive.sh` also sets BT
-  connectable.
-- The AA lib's synthetic DeviceInfo also carries the placeholder AA id
-  (`aabbccdd`); see `AA-PURE-NOUSB.md`.
+- `scripts/aa/aa_spp_bridge.c`
+- patched `vbtd-51` and `scripts/vbtd/mkpatch.py`
+- `scripts/aa/aa_autostart.sh` / `aa_keepalive.sh`
+
+See `../AA-PURE-NOUSB.md` for the bridge, WPP and AP-credential flow.
 
 ## 7. Deploy/verify (daemon)
 
@@ -143,7 +142,7 @@ That is the job of the SPP/WPP bridge:
 2. Build `src/wifi1b_daemon`; install to `/rw_data/wifi1b/wifi1b_daemon`
    (mode 755); sync. Keep the previous binary for rollback.
 3. Ensure `/rw_data/wifi1b/` config/SSH/keys are preserved; install
-   `config/wifi1b-daemon.service` if needed; `systemctl daemon-reload`;
+   `wifi1b/config/wifi1b-daemon.service` if needed; `systemctl daemon-reload`;
    restart `wifi1b-daemon`.
 4. Import the AP/client config (`/media/usb/wifi.txt` or `/import`); verify
    `/rw_data/wifi1b/status.json` (`mode`, `carplay_band/channel`, `http`).

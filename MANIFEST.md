@@ -10,11 +10,28 @@ and source.
 ```
 README.md
 AA-PURE-NOUSB.md
-WIFI1B.md
+wifi1b/README.md
 DEPLOY.md
 TROUBLESHOOTING.md
 MANIFEST.md
 REPRODUCIBILITY.md
+
+wifi1b/
+  src/wifi1b_daemon.c           daemon, HTTP API, apply worker
+  src/wifi1b_backend.inc        ap_start / AP fallback / wpa/DHCP
+  src/wifi1b_qmlpatch.c         additive QML UI patcher
+  src/Makefile                  builds wifi1b_daemon + wifi1b_qmlpatch
+  src/carplay/cp_network.h      header required by wifi1b_daemon.c
+  common/radio_owner.h          required by wifi1b_daemon.c
+  scripts/build_id.py           required by src/Makefile
+  qml/AppHomeScreen/qml_eco3.0/HomeScreen/Wifi1bPage.qml
+  qml/AppHomeScreen/qml_eco3.0/component/Wifi1bButton.qml
+  qml/AppHomeScreen/qml_eco3.0/component/Wifi1bSwitch.qml
+  qml/AppHomeScreen/qml_eco3.0/component/Wifi1bTile.qml
+  config/wifi1b-daemon.service
+  config/60-wifi1b-foreground.conf, config/60-connman-nodevice.conf
+  config/wifi1b.txt.sample
+  assets/README.md              icons are not shipped (text-only)
 
 scripts/aa/
   aa_ap_on_5g.sh                final fast24+sleep2 AP script
@@ -26,6 +43,9 @@ scripts/aa/
   aa_relay.c                    :5277 -> :5278 connect-on-accept relay
   aaclient.c                    loopback AA test client
   aaprobe.c                     read-only AA core inspector
+  aa_spp_bridge.c               SPP-tap bridge (runtime AP config/BSSID)
+  install_spp_tap.sh            install patched vbtd + bridge + keepalive
+  rollback_spp_tap.sh           restore stock vbtd and stop the bridge
 
 scripts/aa-lib/
   liblinux_aa_tcp.s             cave hooks, reinit/teardown, CID
@@ -34,30 +54,15 @@ scripts/aa-lib/
   liblinux_cave.ld              cave linker script
   build_liblinux_aa_tcp.py      stock-base patcher/builder
 
-scripts/wifi1b/
-  src/wifi1b_daemon.c           daemon, HTTP API, apply worker
-  src/wifi1b_backend.inc        ap_start / AP fallback / wpa/DHCP
-  src/wifi1b_qmlpatch.c         additive QML UI patcher
-  src/Makefile                  builds wifi1b_daemon + wifi1b_qmlpatch
-  src/aa_spp_bridge.c           SPP-tap bridge (runtime AP config/BSSID)
-  src/carplay/cp_network.h      header required by wifi1b_daemon.c
-  scripts/build_id.py           required by src/Makefile
-  build/install_spp_tap.sh      install patched vbtd + bridge + keepalive
-  build/rollback_spp_tap.sh     restore stock vbtd and stop the bridge
-
 scripts/vbtd/
   mkpatch.py                    vbtd-51 SPP-tap patch builder
   cave.s                        SPP-tap cave (linked at 0x490ec1)
   README.md, COPYING            attribution and GPL-3.0-or-later
 
-scripts/common/radio_owner.h    required by wifi1b_daemon.c
-
 config/
   aa-pure-ap.service
   aa-bridge.service
-  wifi1b-daemon.service
-  60-wifi1b-foreground.conf, 60-connman-nodevice.conf
-  wifi1b.txt.sample
+
 ```
 
 ## Intentionally not included (build/extract yourself)
@@ -70,7 +75,7 @@ config/
 | `aa_spp_bridge` | md5 `5c9e87c3…` (reference) | build from source; reads AP config at runtime |
 | patched `vbtd-51` (SPP tap) | sha256 `7be16555…` | `python3 scripts/vbtd/mkpatch.py` from stock `vbtd-51` |
 | final connectable tap | sha256 `459d9147…` | car backup; later delta not in this repo |
-| `wifi1b_daemon` | local build | `make -C scripts/wifi1b/src` |
+| `wifi1b_daemon` | local build | `make -C wifi1b/src` |
 | `aaprobe`, `aaclient` | local build | gcc static |
 | `AppProjection` / `libreceiver-lib` | signed vendor | extract; do not patch on disk |
 
@@ -95,7 +100,7 @@ can differ. Always back up the current files first.
 
 ```sh
 # wifi1b daemon/qmlpatch
-cd scripts/wifi1b && make -C src
+cd wifi1b && make -C src
 
 # AA pure lib (stock base required)
 AA_APP_AUTOSTART=1 python3 scripts/aa-lib/build_liblinux_aa_tcp.py \
@@ -106,7 +111,7 @@ gcc -O2 -static -o aa_relay scripts/aa/aa_relay.c
 gcc -O2 -static -o aaclient scripts/aa/aaclient.c
 gcc -O2 -static -o aaprobe  scripts/aa/aaprobe.c
 cc -std=c11 -O2 -static -Wall -Wextra -Werror -o aa_spp_bridge \
-   scripts/wifi1b/src/aa_spp_bridge.c
+   scripts/aa/aa_spp_bridge.c
 
 # vbtd SPP tap (stock vbtd-51 required)
 python3 scripts/vbtd/mkpatch.py <STOCK_VBTD_51> \
