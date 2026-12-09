@@ -18,7 +18,7 @@ scripts/wifi1b/
     wifi1b_backend.inc     AP/client backend (ap_start, wpa, DHCP, probes)
     wifi1b_qmlpatch.c      additive QML UI patcher
     Makefile               builds wifi1b_daemon + wifi1b_qmlpatch (static)
-    aa_spp_bridge.c        SPP/PTY bridge source
+    aa_spp_bridge.c        SPP-tap bridge source
     carplay/cp_network.h   read-only AP network parsers (daemon include)
   scripts/build_id.py      required by src/Makefile
   build/                   SPP tap install/rollback scripts
@@ -122,14 +122,17 @@ When the AP is up, `192.168.88.5` is not available. Manage via:
 The pure-AA path needs the phone to learn `IONIQ5-AP` + PSK + the TCP endpoint.
 That is the job of the SPP/WPP bridge:
 
-- `scripts/wifi1b/src/aa_spp_bridge.c` (build with a direct static cc);
-- patched `vbtd-51` SPP tap (`/run/iap2bt/{rx,tx}`), plus
+- `scripts/wifi1b/src/aa_spp_bridge.c` (build with a direct static cc) reads
+  `carplay_ssid`/`carplay_psk` from `/rw_data/wifi1b/config.conf` and the
+  BSSID from `/sys/class/net/wlan0/address` at startup. No AP PSK or BSSID is
+  compiled in;
+- patched `vbtd-51` SPP tap (`/run/iap2bt/{rx,tx}`), built with
+  `scripts/vbtd/mkpatch.py` from stock `vbtd-51`, plus
   `aa_autostart.sh`/`aa_keepalive.sh` to re-register the SPP listener and
   restart the bridge after `vbtd` restarts;
-- The bridge source contains the **phone's Bluetooth address** in
-  `SERIAL_SVC`/`SERIAL_PATH` (`AA_BB_CC_DD_EE_FF`, a placeholder).
-  Replace it with the target phone's BT MAC. The AP SSID/PSK come from the
-  wifi1b config/config import; no PSK is hardcoded in the included source.
+- The final car used a later connectable tap (`459d9147…`) built on the car;
+  the buildable tap is `7be16555…` and `aa_keepalive.sh` also sets BT
+  connectable.
 - The AA lib's synthetic DeviceInfo also carries the placeholder AA id
   (`aabbccdd`); see `AA-PURE-NOUSB.md`.
 

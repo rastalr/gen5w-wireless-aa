@@ -14,6 +14,7 @@ WIFI1B.md
 DEPLOY.md
 TROUBLESHOOTING.md
 MANIFEST.md
+REPRODUCIBILITY.md
 
 scripts/aa/
   aa_ap_on_5g.sh                final fast24+sleep2 AP script
@@ -38,11 +39,16 @@ scripts/wifi1b/
   src/wifi1b_backend.inc        ap_start / AP fallback / wpa/DHCP
   src/wifi1b_qmlpatch.c         additive QML UI patcher
   src/Makefile                  builds wifi1b_daemon + wifi1b_qmlpatch
-  src/aa_spp_bridge.c           SPP/PTY bridge source
+  src/aa_spp_bridge.c           SPP-tap bridge (runtime AP config/BSSID)
   src/carplay/cp_network.h      header required by wifi1b_daemon.c
   scripts/build_id.py           required by src/Makefile
   build/install_spp_tap.sh      install patched vbtd + bridge + keepalive
   build/rollback_spp_tap.sh     restore stock vbtd and stop the bridge
+
+scripts/vbtd/
+  mkpatch.py                    vbtd-51 SPP-tap patch builder
+  cave.s                        SPP-tap cave (linked at 0x490ec1)
+  README.md, COPYING            attribution and GPL-3.0-or-later
 
 scripts/common/radio_owner.h    required by wifi1b_daemon.c
 
@@ -61,8 +67,9 @@ config/
 | Stock `liblinux-head-unit.so` | SHA-256 `11048155923138422fa3028017172761d6b40810d344d697e87669336ec95267` | car/rootfs original or backup |
 | Pure v5 lib | md5 `9236fb6e…` | build from source + stock base |
 | `aa_relay` | md5 `beedf6e3…` | `gcc -O2 -static` |
-| `aa_spp_bridge` | md5 `5c9e87c3…` | build from source (customize phone BT MAC) |
-| patched `vbtd-51` (SPP tap) | sha256 `459d9147…` | car backup or apply the SPP tap; not shipped |
+| `aa_spp_bridge` | md5 `5c9e87c3…` (reference) | build from source; reads AP config at runtime |
+| patched `vbtd-51` (SPP tap) | sha256 `7be16555…` | `python3 scripts/vbtd/mkpatch.py` from stock `vbtd-51` |
+| final connectable tap | sha256 `459d9147…` | car backup; later delta not in this repo |
 | `wifi1b_daemon` | local build | `make -C scripts/wifi1b/src` |
 | `aaprobe`, `aaclient` | local build | gcc static |
 | `AppProjection` / `libreceiver-lib` | signed vendor | extract; do not patch on disk |
@@ -77,8 +84,8 @@ can differ. Always back up the current files first.
 - **Phone AA id**: in `scripts/aa-lib/liblinux_apphook.s`, the synthetic
   `dm_info_buf` contains the placeholder `aabbccdd`. Replace it
   with the target phone's AA device id; the CID stub keeps the real BT/SPP id.
-- **Phone BT MAC**: `scripts/wifi1b/src/aa_spp_bridge.c`
-  (`SERIAL_SVC`/`SERIAL_PATH`, placeholder `AA_BB_CC_DD_EE_FF`).
+- **AP credentials**: `aa_spp_bridge` reads `carplay_ssid`/`carplay_psk`
+  from `/rw_data/wifi1b/config.conf`; no PSK is compiled in.
 - **Car BT MAC/id**: `carplay_btaddr`/`carplay_id` in the wifi1b config.
   `carplay_*` is wifi1b's AP naming; the same AP carries Android Auto.
 - **SSH key/paths**: the docs use placeholders; no private key is in the
@@ -100,12 +107,16 @@ gcc -O2 -static -o aaclient scripts/aa/aaclient.c
 gcc -O2 -static -o aaprobe  scripts/aa/aaprobe.c
 cc -std=c11 -O2 -static -Wall -Wextra -Werror -o aa_spp_bridge \
    scripts/wifi1b/src/aa_spp_bridge.c
+
+# vbtd SPP tap (stock vbtd-51 required)
+python3 scripts/vbtd/mkpatch.py <STOCK_VBTD_51> \
+    /tmp/aa-deploy/vbtd-51.patched /tmp/aa-deploy/vbtd.blobs.sh
 ```
 
 ## Secrets
 
-The AP PSK was removed from the docs; `<AP_PSK>` is a placeholder. The SSH
-private key, phone logs, and the signed vendor binaries are not in the
-package. The SPP bridge source and the apphook still contain the
-phone-specific placeholders for the BT MAC/AA id; they are identifiers, not credentials, but
-must be customized for another phone.
+The AP PSK was removed from the docs and is not compiled into the bridge;
+`<AP_PSK>` is a placeholder. The SSH private key, phone logs, and the signed
+vendor binaries are not in the package. The apphook still contains a
+placeholder AA device id; it is an identifier, not a credential, and must be
+customized for another phone.

@@ -31,7 +31,8 @@ You need the unmodified vendor files to build/rollback:
 - `vbtd-51` stock (the SPP tap is a patch on top of it).
 
 References from the validated car: pure v5 lib md5 `9236fb6e…`; relay
-`beedf6e3…`; bridge `5c9e87c3…`; patched vbtd sha256 `459d9147…`.
+`beedf6e3…`; bridge `5c9e87c3…`; buildable SPP tap `7be16555…`; final
+connectable tap `459d9147…` (car backup, later delta not in this repo).
 
 ## 2. Build wifi1b
 
@@ -127,9 +128,9 @@ cc -std=c11 -O2 -static -Wall -Wextra -Werror -o aa_spp_bridge \
    scripts/wifi1b/src/aa_spp_bridge.c
 ```
 
-`aa_spp_bridge.c` contains a placeholder phone BT MAC in
-`SERIAL_SVC`/`SERIAL_PATH` (`AA_BB_CC_DD_EE_FF`). Replace it with the target
-phone's BT MAC (the car's `vbtd` SPP tap service/path uses it).
+`aa_spp_bridge.c` reads `carplay_ssid`/`carplay_psk` from
+`/rw_data/wifi1b/config.conf` and the BSSID from
+`/sys/class/net/wlan0/address` at startup. No AP PSK or BSSID is compiled in.
 
 Install to `/rw_data/aa/` with backups:
 
@@ -147,9 +148,22 @@ chmod 755 /rw_data/aa/aa_relay /rw_data/aa/aa_spp_bridge \
 
 The WPP handshake needs the patched `vbtd-51` SPP tap and the bridge:
 
-- Obtain the patched `vbtd-51` (reference sha256 `459d9147…`) from a working
-  car backup, or apply the SPP tap to your stock dump. The tap exposes
-  `/run/iap2bt/{rx,tx}`; without it the stock vbtd drops SPP data.
+- Build the tap from the stock `vbtd-51` (SHA-256
+  `55e21d077082e97f56fb113a1d3b216c0f2e63aa02fc4cd754a6593bc6cec9e0`):
+
+  ```sh
+  mkdir -p /tmp/aa-deploy
+  python3 scripts/vbtd/mkpatch.py <STOCK_VBTD_51> \
+      /tmp/aa-deploy/vbtd-51.patched /tmp/aa-deploy/vbtd.blobs.sh
+  ```
+
+  The script prints the patched hash (`7be16555…` for the pinned stock).
+  The tap exposes `/run/iap2bt/{rx,tx}`; without it stock vbtd drops SPP data.
+- The validated car later used `459d9147…`
+  (`vbtd-51.spp-tap-connectable.patched`), a connectable variant built on the
+  car. If you have that backup, use it instead; its later delta is not in this
+  repository. Otherwise use the buildable tap above; `aa_keepalive.sh` also
+  sets BT connectable.
 - Put the artifacts on the car in `/tmp/aa-deploy/`:
   `vbtd-51.patched` (or `vbtd-51.spp-tap.patched` /
   `vbtd-51.spp-tap-connectable.patched`) and `aa_spp_bridge`.

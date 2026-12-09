@@ -1,298 +1,518 @@
 /* SPDX-FileCopyrightText: 2026 The SCOURGE Project contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  *
- * aa_spp_bridge — PTY + SPP datagram bridge for the wireless AA path.
+ * aa_spp_bridge — capture/forward the SPP bytes tapped by the patched vbtd.
  *
- *   /dev/aa_rfcomm (PTY slave) <-> app/HMI
- *   PTY master RX  -> vbtd SerialPort.SendData (D-Bus) -> phone
- *   phone SPP RX   -> /run/wifi1b/aa/rx.sock datagram -> PTY master
+ * The patched vbtd (Ioniq 6 CarPlay recipe, stock vbtd-51 55e21d07…) writes
+ * records to /run/iap2bt/rx:
  *
- * The datagram protocol is the C3 hook protocol:
- *   "W1BSPP01" (8) | payload_len LE32 (4) | peer (17) | uuid_kind (1) |
- *   reserved (2) | payload.
+ *   u16 event | u16 len | u16 arg | u16 channel | payload[len]
  *
- * The bridge deliberately does not link libdbus.  It execs dbus-send for the
- * low-rate AA handshake TX path, so it stays a static, dependency-free helper.
+ *   event 3  = UIPC_RX_DATA (inline or drained); arg is the BT_HDR offset,
+ *              0 for drained records. The payload is the SPP byte stream.
+ *   event 4  = UIPC_RX_DATA_READY marker.
+ *   0xF0     = open_kick (arg = UIPC_Ioctl result)
+ *   0xF1     = TX send result (arg = result)
+ *   0xF2     = TX thread started
+ *   other    = marker only.
+ *
+ * TX frames for the patched vbtd's TX thread are fixed 1028-byte writes to
+ * /run/iap2bt/tx: u16 channel | u16 len | 1024 payload. The TX thread calls
+ * BrcmSpp_send(connection, data, len) with vbtd's own flow control.
+ *
+ * AP credentials are read at runtime from /rw_data/wifi1b/config.conf and
+ * the BSSID from /sys/class/net/wlan0/address; no credentials are compiled
+ * into the binary.
  */
 #define _GNU_SOURCE
 
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
-#include <signal.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <sys/un.h>
-#include <sys/wait.h>
-#include <termios.h>
+#include <sys/file.h>
+#include <time.h>
 #include <unistd.h>
 
-#define PTY_LINK "/dev/aa_rfcomm"
-#define RUN_DIR "/rw_data/aa-can/aa"
-#define LOG_PATH RUN_DIR "/pty.log"
-#define PATH_PATH RUN_DIR "/pty.path"
-#define SPP_SOCK "/run/wifi1b/aa/rx.sock"
-#define SPP_SOCK_DIR "/run/wifi1b/aa"
-#define SPP_HEADER 32u
-#define SPP_MAX 16384u
+#define RUN_DIR   "/run/iap2bt"
+#define RX_FIFO   RUN_DIR "/rx"
+#define TX_FIFO   RUN_DIR "/tx"
+#define TX_LOCK   RUN_DIR "/txlock"
+#define LOG_DIR   "/rw_data/aa"
+#define LOG_PATH  LOG_DIR "/aa_spp.log"
 
-#define SERIAL_SVC "org.bluez.SerialPort.SerialPort.v2_0_dev_AA_BB_CC_DD_EE_FF.serial_4de17a00_52cb_11e6_bdf4_0800200c9a66"
-#define SERIAL_PATH "/dev_AA_BB_CC_DD_EE_FF/serial_4de17a00_52cb_11e6_bdf4_0800200c9a66"
-#define SERIAL_SEND "org.bluez.SerialPort.SerialPort.v2_0.SendData"
+#define RX_BUF    (64u * 1024u)
+#define TX_FRAME  1028u
+#define TX_PAYLOAD 1024u
 
-static volatile sig_atomic_t g_stop;
+static int log_fd = -1;
 
-static void on_signal(int sig)
+static void log_open(void)
 {
-    (void)sig;
-    g_stop = 1;
+    mkdir(LOG_DIR, 0755);
+    log_fd = open(LOG_PATH, O_CREAT | O_APPEND | O_WRONLY | O_CLOEXEC, 0644);
 }
 
-static void log_line(const char *msg)
+static void log_write(const char *p, size_t n)
 {
-    int fd = open(LOG_PATH, O_CREAT | O_APPEND | O_WRONLY | O_CLOEXEC, 0644);
-    if (fd < 0) return;
-    dprintf(fd, "%s\n", msg);
-    close(fd);
+    while (n > 0) {
+        ssize_t w = write(log_fd, p, n);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return;
+        }
+        p += w;
+        n -= (size_t)w;
+    }
 }
 
-static void log_hex(const char *tag, const unsigned char *buf, size_t n)
+static void log_line(const char *fmt, ...)
 {
-    char line[3 * 128 + 64];
-    size_t used = (size_t)snprintf(line, sizeof(line), "%s %zu:", tag, n);
-    size_t limit = n < 128u ? n : 128u;
+    if (log_fd < 0) return;
+    char line[512];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    if (n > 0) log_write(line, (size_t)n);
+}
+
+static void log_hex(const char *tag, uint16_t ch, const unsigned char *buf,
+                    size_t n)
+{
+    if (log_fd < 0) return;
+    char line[512];
+    size_t used = (size_t)snprintf(line, sizeof(line), "%s ch=%u len=%zu:",
+                                   tag, (unsigned)ch, n);
+    size_t limit = n < 96u ? n : 96u;
     for (size_t i = 0; i < limit && used + 4 < sizeof(line); i++)
-        used += (size_t)snprintf(line + used, sizeof(line) - used, " %02x", buf[i]);
-    log_line(line);
+        used += (size_t)snprintf(line + used, sizeof(line) - used,
+                                 " %02x", buf[i]);
+    if (n > limit && used + 4 < sizeof(line))
+        used += (size_t)snprintf(line + used, sizeof(line) - used, " ...");
+    line[used++] = '\n';
+    log_write(line, used);
 }
 
-/* Read DBUS_SESSION_BUS_ADDRESS from the app manager env. */
-static int bus_address(char *out, size_t out_sz)
+static int open_rx(void)
 {
-    int fd = open("/tmp/session_appmgr.env", O_RDONLY | O_CLOEXEC);
+    /* O_RDWR keeps a reader present even before vbtd connects, so the tap's
+     * O_WRONLY|O_NONBLOCK open never fails with ENXIO. */
+    return open(RX_FIFO, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+}
+
+static int tx_send(uint16_t ch, const unsigned char *data, size_t len)
+{
+    if (len == 0 || len > TX_PAYLOAD) return -1;
+    /* vbtd starts its TX thread on the SPP connection, a moment after the
+     * open-kick reaches us.  Wait (bounded) for the reader instead of failing
+     * immediately, but never block forever like a plain O_WRONLY open. */
+    int fd = -1;
+    for (int i = 0; i < 300; i++) {
+        fd = open(TX_FIFO, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd >= 0) break;
+        if (errno != ENXIO && errno != EAGAIN) return -1;
+        usleep(5000);
+    }
     if (fd < 0) return -1;
-    char buf[1024];
-    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    unsigned char frame[TX_FRAME];
+    memset(frame, 0, sizeof(frame));
+    frame[0] = (unsigned char)(ch & 0xff);
+    frame[1] = (unsigned char)(ch >> 8);
+    frame[2] = (unsigned char)(len & 0xff);
+    frame[3] = (unsigned char)(len >> 8);
+    memcpy(frame + 4, data, len);
+    ssize_t w = -1;
+    for (int i = 0; i < 300; i++) {
+        w = write(fd, frame, sizeof(frame));
+        if (w == (ssize_t)sizeof(frame)) break;
+        if (w >= 0 || (errno != EAGAIN && errno != ENXIO)) break;
+        usleep(5000);
+    }
     close(fd);
-    if (n <= 0) return -1;
-    buf[n] = '\0';
-    char *p = strstr(buf, "DBUS_SESSION_BUS_ADDRESS=");
-    if (p == NULL) return -1;
-    p += strlen("DBUS_SESSION_BUS_ADDRESS=");
-    char *end = p;
-    while (*end && *end != '\n' && *end != '\r') end++;
-    size_t len = (size_t)(end - p);
-    if (len == 0 || len >= out_sz) return -1;
-    memcpy(out, p, len);
-    out[len] = '\0';
+    return w == (ssize_t)sizeof(frame) ? 0 : -1;
+}
+
+
+/* ---- Android Auto wireless SPP bootstrap (from WirelessAndroidAutoDongle) ----
+ * Framing: BE u16 payload_len | BE u16 message_id | protobuf payload.
+ * On SPP open the head unit sends WifiStartRequest (1) with the AA TCP IP/port.
+ * The phone answers WifiInfoRequest (2); we answer WifiInfoResponse (3) with
+ * the Wi-Fi AP credentials.
+ */
+#define CFG_PATH     "/rw_data/wifi1b/config.conf"
+#define BSSID_PATH   "/sys/class/net/wlan0/address"
+#define AA_AP_IP     "10.42.0.1"
+#define AA_TCP_PORT  5277
+#define AA_SEC_WPA2  8
+#define AA_AP_STATIC 0
+
+static char g_ssid[80] = "IONIQ5-AP";
+static char g_psk[160];
+static char g_bssid[32];
+
+static void chomp(char *s)
+{
+    size_t n = strlen(s);
+    while (n && (s[n - 1] == '\n' || s[n - 1] == '\r' ||
+                 s[n - 1] == ' ' || s[n - 1] == '\t'))
+        s[--n] = 0;
+}
+
+static int load_ap_config(void)
+{
+    FILE *f = fopen(CFG_PATH, "r");
+    char line[256];
+    if (!f) {
+        log_line("config open failed: %s\n", strerror(errno));
+        return -1;
+    }
+    while (fgets(line, sizeof(line), f)) {
+        chomp(line);
+        if (!strncmp(line, "carplay_ssid=", 13)) {
+            size_t n = strlen(line + 13);
+            if (n >= sizeof(g_ssid)) n = sizeof(g_ssid) - 1;
+            memcpy(g_ssid, line + 13, n);
+            g_ssid[n] = 0;
+        } else if (!strncmp(line, "carplay_psk=", 12)) {
+            size_t n = strlen(line + 12);
+            if (n >= sizeof(g_psk)) n = sizeof(g_psk) - 1;
+            memcpy(g_psk, line + 12, n);
+            g_psk[n] = 0;
+        }
+    }
+    fclose(f);
+    if (!g_ssid[0])
+        snprintf(g_ssid, sizeof(g_ssid), "IONIQ5-AP");
+    if (!g_psk[0]) {
+        log_line("carplay_psk missing in %s\n", CFG_PATH);
+        return -1;
+    }
     return 0;
 }
 
-static void send_to_phone(const unsigned char *buf, size_t n)
+static int load_bssid(void)
 {
-    if (n == 0 || n > SPP_MAX) return;
-
-    char bus[1024];
-    if (bus_address(bus, sizeof(bus)) != 0) {
-        log_line("tx: no session bus");
-        return;
-    }
-
-    size_t arg_cap = 16u + n * 5u;
-    char *arg = malloc(arg_cap);
-    if (arg == NULL) return;
-    size_t used = (size_t)snprintf(arg, arg_cap, "array:byte:");
-    for (size_t i = 0; i < n && used + 6 < arg_cap; i++)
-        used += (size_t)snprintf(arg + used, arg_cap - used, "%s0x%02x",
-                                 i ? "," : "", buf[i]);
-
-    char *const argv[] = {
-        "/usr/bin/dbus-send",
-        "--session",
-        "--print-reply",
-        "--dest=" SERIAL_SVC,
-        SERIAL_PATH,
-        SERIAL_SEND,
-        arg,
-        NULL,
-    };
-
-    pid_t pid = fork();
-    if (pid == 0) {
-        int devnull = open("/dev/null", O_WRONLY | O_CLOEXEC);
-        if (devnull >= 0) {
-            dup2(devnull, STDOUT_FILENO);
-            dup2(devnull, STDERR_FILENO);
-            if (devnull > 2) close(devnull);
-        }
-        setenv("DBUS_SESSION_BUS_ADDRESS", bus, 1);
-        execv("/usr/bin/dbus-send", argv);
-        _exit(127);
-    }
-    if (pid > 0) {
-        int st = 0;
-        (void)waitpid(pid, &st, 0);
-        if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
-            char line[128];
-            snprintf(line, sizeof(line), "tx: dbus-send failed status=%d len=%zu", st, n);
-            log_line(line);
-        } else {
-            char line[96];
-            snprintf(line, sizeof(line), "tx: sent %zu", n);
-            log_line(line);
-        }
-    } else {
-        log_line("tx: fork failed");
-    }
-    free(arg);
-}
-
-static int make_spp_socket(void)
-{
-    mkdir(SPP_SOCK_DIR, 0755);
-    unlink(SPP_SOCK);
-    int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    if (fd < 0) return -1;
-    struct sockaddr_un addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sun_family = AF_UNIX;
-    strncpy(addr.sun_path, SPP_SOCK, sizeof(addr.sun_path) - 1);
-    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
-        close(fd);
+    FILE *f = fopen(BSSID_PATH, "r");
+    if (!f) {
+        log_line("bssid open failed: %s\n", strerror(errno));
         return -1;
     }
-    chmod(SPP_SOCK, 0666);
-    return fd;
+    if (!fgets(g_bssid, sizeof(g_bssid), f)) {
+        fclose(f);
+        log_line("bssid read failed\n");
+        return -1;
+    }
+    fclose(f);
+    chomp(g_bssid);
+    if (strlen(g_bssid) != 17) {
+        log_line("bssid invalid: %s\n", g_bssid);
+        return -1;
+    }
+    return 0;
 }
 
-int main(void)
+static int ap_channel_mhz(void)
 {
-    mkdir(RUN_DIR, 0755);
-    log_line("spp bridge start");
+    FILE *f;
+    char b[4096];
+    char line[128];
+    size_t n;
+    int band = 0, ch = 0;
 
-    int master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
-    if (master < 0) {
-        log_line("posix_openpt failed");
-        return 1;
-    }
-    if (grantpt(master) != 0 || unlockpt(master) != 0) {
-        log_line("grantpt/unlockpt failed");
-        close(master);
-        return 1;
-    }
-    char slave[256];
-    if (ptsname_r(master, slave, sizeof(slave)) != 0) {
-        log_line("ptsname_r failed");
-        close(master);
-        return 1;
-    }
-    struct termios tio;
-    if (tcgetattr(master, &tio) == 0) {
-        cfmakeraw(&tio);
-        tcsetattr(master, TCSANOW, &tio);
-    }
-
-    int slave_fd = open(slave, O_RDWR | O_NOCTTY | O_CLOEXEC);
-    if (slave_fd < 0) {
-        log_line("open pty slave failed");
-        close(master);
-        return 1;
-    }
-    unlink(PTY_LINK);
-    if (symlink(slave, PTY_LINK) != 0) {
-        log_line("symlink /dev/aa_rfcomm failed");
-        close(slave_fd);
-        close(master);
-        return 1;
-    }
-    chmod(slave, 0666);
-
-    int pfd = open(PATH_PATH, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0644);
-    if (pfd >= 0) {
-        dprintf(pfd, "%s\n", slave);
-        close(pfd);
-    }
-
-    int spp_fd = make_spp_socket();
-    if (spp_fd < 0) {
-        log_line("spp socket bind failed");
-    } else {
-        log_line("spp socket ready");
-    }
-
-    struct sigaction sa;
-    memset(&sa, 0, sizeof(sa));
-    sa.sa_handler = on_signal;
-    sigemptyset(&sa.sa_mask);
-    sigaction(SIGINT, &sa, NULL);
-    sigaction(SIGTERM, &sa, NULL);
-
-    log_line("pty + spp ready");
-    unsigned char buf[SPP_MAX + SPP_HEADER + 64];
-    while (!g_stop) {
-        struct pollfd p[2];
-        nfds_t nfds = 1;
-        p[0].fd = master;
-        p[0].events = POLLIN;
-        p[0].revents = 0;
-        if (spp_fd >= 0) {
-            p[1].fd = spp_fd;
-            p[1].events = POLLIN;
-            p[1].revents = 0;
-            nfds = 2;
+    f = fopen(CFG_PATH, "r");
+    if (f) {
+        while (fgets(line, sizeof(line), f)) {
+            sscanf(line, "carplay_band=%d", &band);
+            sscanf(line, "carplay_channel=%d", &ch);
         }
-        int pr = poll(p, nfds, 1000);
+        fclose(f);
+        if (ch > 0 && ch <= 14 && band == 2) return 2407 + ch * 5;
+        if (ch >= 32 && ch <= 177)           return 5000 + ch * 5;
+    }
+
+    f = popen("iw dev wlan0 info 2>/dev/null", "r");
+    if (f) {
+        while (fgets(line, sizeof(line), f)) {
+            char *c = strstr(line, "channel ");
+            char *br;
+            if (!c) continue;
+            br = strchr(c, '(');
+            if (br) {
+                int v = atoi(br + 1);
+                if (v >= 2400 && v <= 5900) { pclose(f); return v; }
+            }
+        }
+        pclose(f);
+    }
+
+    f = fopen("/rw_data/wifi1b/status.json", "r");
+    if (!f) return 5180;
+    n = fread(b, 1, sizeof(b) - 1, f);
+    fclose(f);
+    b[n] = 0;
+    char *p = strstr(b, "\"ap_frequency\":");
+    if (p) {
+        int v = atoi(p + 15);
+        if (v >= 2400 && v <= 5900) return v;
+    }
+    return 5180;
+}
+
+static size_t pb_varint(unsigned char *out, uint64_t v)
+{
+    size_t n = 0;
+    do {
+        unsigned char b = (unsigned char)(v & 0x7f);
+        v >>= 7;
+        if (v) b |= 0x80;
+        out[n++] = b;
+    } while (v);
+    return n;
+}
+
+static size_t pb_str(unsigned char *out, size_t cap, unsigned field,
+                     const char *s)
+{
+    size_t len = strlen(s);
+    size_t n = 0;
+    if (n + 10 + len > cap) return 0;
+    n += pb_varint(out + n, ((uint64_t)field << 3) | 2);
+    n += pb_varint(out + n, len);
+    memcpy(out + n, s, len);
+    return n + len;
+}
+
+static size_t pb_int(unsigned char *out, size_t cap, unsigned field,
+                     uint64_t v)
+{
+    size_t n = 0;
+    if (n + 20 > cap) return 0;
+    n += pb_varint(out + n, ((uint64_t)field << 3) | 0);
+    n += pb_varint(out + n, v);
+    return n;
+}
+
+/* length-delimited embedded message */
+static size_t pb_msg(unsigned char *out, size_t cap, unsigned field,
+                     const unsigned char *data, size_t len)
+{
+    size_t n = 0;
+    if (n + 10 + len > cap) return 0;
+    n += pb_varint(out + n, ((uint64_t)field << 3) | 2);
+    n += pb_varint(out + n, len);
+    memcpy(out + n, data, len);
+    return n + len;
+}
+
+static void aa_send_message(uint16_t ch, uint16_t id,
+                            const unsigned char *payload, size_t len)
+{
+    if (len > 512) return;
+    unsigned char msg[4 + 512];
+    msg[0] = (unsigned char)(len >> 8);
+    msg[1] = (unsigned char)(len & 0xff);
+    msg[2] = (unsigned char)(id >> 8);
+    msg[3] = (unsigned char)(id & 0xff);
+    memcpy(msg + 4, payload, len);
+    if (tx_send(ch, msg, len + 4) != 0)
+        log_line("tx: aa message %u failed\n", id);
+}
+
+static size_t build_wpp_endpoint(unsigned char *out, size_t cap)
+{
+    /* WifiProjectionProtocolInfo {1: ip_address string, 2: port int32} */
+    size_t n = 0;
+    n += pb_str(out + n, cap - n, 1, AA_AP_IP);
+    n += pb_int(out + n, cap - n, 2, AA_TCP_PORT);
+    return n;
+}
+
+static void aa_on_open(uint16_t ch)
+{
+    /* Reference (openautolink / gearhead): WPP 4.1; the endpoint rides in
+     * WifiVersionRequest field 6 as WifiProjectionProtocolInfo{ip,port}. */
+    unsigned char ep[32];
+    size_t en = build_wpp_endpoint(ep, sizeof(ep));
+
+    unsigned char v[64];
+    size_t m = 0;
+    m += pb_int(v + m, sizeof(v) - m, 1, 4);   /* major_version */
+    m += pb_int(v + m, sizeof(v) - m, 2, 1);   /* minor_version */
+    m += pb_msg(v + m, sizeof(v) - m, 6, ep, en); /* wpp_info */
+    aa_send_message(ch, 4, v, m);          /* WifiVersionRequest */
+    log_line("aa: WifiVersionRequest ch=%u major=4 minor=1 endpoint=%s:%u\n",
+             ch, AA_AP_IP, AA_TCP_PORT);
+}
+
+static void aa_on_rx(uint16_t ch, const unsigned char *d, size_t n)
+{
+    if (n < 4) return;
+    unsigned total = ((unsigned)d[0] << 8) | d[1];
+    unsigned id = ((unsigned)d[2] << 8) | d[3];
+    log_line("aa: message id=%u total=%u\n", id, total);
+    if (id == 5) {                         /* WifiVersionResponse */
+        unsigned char ep[32];
+        size_t en = build_wpp_endpoint(ep, sizeof(ep));
+
+        unsigned char ap[256];
+        size_t an = 0;
+        an += pb_str(ap + an, sizeof(ap) - an, 1, g_ssid);
+        an += pb_str(ap + an, sizeof(ap) - an, 2, g_psk);
+        an += pb_str(ap + an, sizeof(ap) - an, 3, g_bssid);
+        an += pb_int(ap + an, sizeof(ap) - an, 4, AA_SEC_WPA2);
+        an += pb_int(ap + an, sizeof(ap) - an, 6,
+                     (uint64_t)ap_channel_mhz());
+
+        unsigned char s[512];
+        size_t sn = 0;
+        sn += pb_str(s + sn, sizeof(s) - sn, 1, AA_AP_IP);
+        sn += pb_int(s + sn, sizeof(s) - sn, 2, AA_TCP_PORT);
+        sn += pb_int(s + sn, sizeof(s) - sn, 3, 0);      /* status */
+        sn += pb_msg(s + sn, sizeof(s) - sn, 4, ep, en); /* wpp_info */
+        sn += pb_msg(s + sn, sizeof(s) - sn, 5, ap, an); /* access_point_info */
+        aa_send_message(ch, 1, s, sn);      /* WifiStartRequest */
+        log_line("aa: WifiStartRequest ch=%u ip=%s port=%u channel=%d\n",
+                 ch, AA_AP_IP, AA_TCP_PORT, ap_channel_mhz());
+        return;
+    }
+    if (id != 2) return;                   /* WifiInfoRequest */
+    unsigned char p[256];
+    size_t k = 0;
+    k += pb_str(p + k, sizeof(p) - k, 1, g_ssid);
+    k += pb_str(p + k, sizeof(p) - k, 2, g_psk);
+    k += pb_str(p + k, sizeof(p) - k, 3, g_bssid);
+    k += pb_int(p + k, sizeof(p) - k, 4, AA_SEC_WPA2);
+    k += pb_int(p + k, sizeof(p) - k, 5, AA_AP_STATIC);
+    aa_send_message(ch, 3, p, k);          /* WifiInfoResponse */
+    log_line("aa: WifiInfoResponse ch=%u ssid=%s\n", ch, g_ssid);
+}
+
+static void handle_record(const unsigned char *rec, size_t avail)
+{
+    if (avail < 8) return;
+    uint16_t ev = (uint16_t)(rec[0] | (rec[1] << 8));
+    uint16_t len = (uint16_t)(rec[2] | (rec[3] << 8));
+    uint16_t arg = (uint16_t)(rec[4] | (rec[5] << 8));
+    uint16_t ch = (uint16_t)(rec[6] | (rec[7] << 8));
+
+    if (ev == 3) {
+        if (avail < 8u + len) return;
+        log_hex("rx", ch, rec + 8, len);
+        aa_on_rx(ch, rec + 8, len);
+    } else {
+        log_line("marker ev=0x%02x arg=%u ch=%u\n", ev, arg, ch);
+        if (ev == 0xF0)
+            aa_on_open(ch);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+
+    mkdir(RUN_DIR, 0755);
+    /* Singleton: the keepalive and a manual start must not both tap the RX
+     * FIFO (two readers would split the SPP records). */
+    int lock_fd = open(RUN_DIR "/bridge.lock",
+                       O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+    if (lock_fd < 0 || flock(lock_fd, LOCK_EX | LOCK_NB) != 0)
+        return 0;
+    if (mkfifo(RX_FIFO, 0666) != 0 && errno != EEXIST)
+        return 1;
+    if (mkfifo(TX_FIFO, 0666) != 0 && errno != EEXIST)
+        return 1;
+    chmod(RX_FIFO, 0666);
+    chmod(TX_FIFO, 0666);
+    log_open();
+    log_line("aa_spp_bridge start\n");
+    if (load_ap_config() != 0 || load_bssid() != 0) {
+        log_line("aa_spp_bridge: AP config/BSSID unavailable; exiting\n");
+        return 1;
+    }
+    log_line("ap ssid=%s bssid=%s channel=%d\n",
+             g_ssid, g_bssid, ap_channel_mhz());
+
+    int rx = open_rx();
+    if (rx < 0) {
+        log_line("open rx failed: %s\n", strerror(errno));
+        return 1;
+    }
+    struct stat rx_st;
+    ino_t rx_ino = (stat(RX_FIFO, &rx_st) == 0) ? rx_st.st_ino : 0;
+
+    unsigned char buf[RX_BUF];
+    size_t used = 0;
+
+    for (;;) {
+        /* vbtd may recreate the RX FIFO across restarts; follow the inode. */
+        struct stat st;
+        if (stat(RX_FIFO, &st) == 0 && st.st_ino != rx_ino) {
+            int nrx = open_rx();
+            if (nrx >= 0) {
+                close(rx);
+                rx = nrx;
+                rx_ino = st.st_ino;
+                used = 0;
+                log_line("rx fifo reopened (inode changed)\n");
+            }
+        }
+        struct pollfd p = {.fd = rx, .events = POLLIN};
+        int pr = poll(&p, 1, 500);
         if (pr < 0) {
             if (errno == EINTR) continue;
-            log_line("poll failed");
+            log_line("poll failed: %s\n", strerror(errno));
             break;
         }
         if (pr == 0) continue;
 
-        if (spp_fd >= 0 && (p[1].revents & POLLIN)) {
-            ssize_t n = recv(spp_fd, buf, sizeof(buf), 0);
-            if (n > (ssize_t)SPP_HEADER &&
-                memcmp(buf, "W1BSPP01", 8) == 0) {
-                uint32_t len = (uint32_t)buf[8] |
-                               ((uint32_t)buf[9] << 8) |
-                               ((uint32_t)buf[10] << 16) |
-                               ((uint32_t)buf[11] << 24);
-                if (len > 0 && len <= SPP_MAX && (size_t)n >= SPP_HEADER + len) {
-                    size_t off = 0;
-                    while (off < len) {
-                        ssize_t w = write(master, buf + SPP_HEADER + off, len - off);
-                        if (w <= 0) {
-                            if (errno == EINTR) continue;
-                            break;
-                        }
-                        off += (size_t)w;
-                    }
-                    log_hex("spp_rx", buf + SPP_HEADER, len);
-                }
-            }
+        if (p.revents & (POLLHUP | POLLERR)) {
+            /* No writer at the moment; keep the read end open and wait. */
+            usleep(200000);
+            continue;
         }
+        if (!(p.revents & POLLIN)) continue;
 
-        if (p[0].revents & POLLIN) {
-            ssize_t n = read(master, buf, SPP_MAX);
-            if (n > 0) {
-                log_hex("app_tx", buf, (size_t)n);
-                send_to_phone(buf, (size_t)n);
+        ssize_t n = read(rx, buf + used, sizeof(buf) - used);
+        if (n < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) continue;
+            log_line("read failed: %s\n", strerror(errno));
+            break;
+        }
+        if (n == 0) continue;
+        used += (size_t)n;
+
+        size_t pos = 0;
+        while (used - pos >= 8) {
+            uint16_t ev = (uint16_t)(buf[pos] | (buf[pos + 1] << 8));
+            uint16_t len = (uint16_t)(buf[pos + 2] | (buf[pos + 3] << 8));
+            size_t need = 8u + (ev == 3 ? len : 0u);
+            if (ev == 3 && len > TX_PAYLOAD) {
+                log_line("drop oversize record len=%u\n", len);
+                used = 0;
+                break;
             }
+            if (used - pos < need) break;
+            handle_record(buf + pos, used - pos);
+            pos += need;
+        }
+        if (pos > 0 && pos < used)
+            memmove(buf, buf + pos, used - pos);
+        used -= pos;
+        if (used == sizeof(buf)) {
+            log_line("rx buffer overflow; reset\n");
+            used = 0;
         }
     }
 
-    unlink(PTY_LINK);
-    if (spp_fd >= 0) {
-        unlink(SPP_SOCK);
-        close(spp_fd);
-    }
-    close(slave_fd);
-    close(master);
-    log_line("spp bridge stop");
+    log_line("aa_spp_bridge stop\n");
+    close(rx);
     return 0;
 }

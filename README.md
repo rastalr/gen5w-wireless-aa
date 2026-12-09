@@ -39,6 +39,7 @@ components from the car/rootfs yourself (see `MANIFEST.md` and `DEPLOY.md`).
 | `DEPLOY.md` | build/install/configure/test/rollback |
 | `TROUBLESHOOTING.md` | field failures and final fixes |
 | `MANIFEST.md` | file inventory, expected references, what is absent |
+| `REPRODUCIBILITY.md` | tested build steps, required stock files, hash caveats |
 | `scripts/` | runtime scripts and full source for the helpers |
 | `config/` | systemd units and `wifi1b.txt` sample |
 
@@ -48,10 +49,11 @@ components from the car/rootfs yourself (see `MANIFEST.md` and `DEPLOY.md`).
   a USB recovery/failsafe stick, and a way to switch wifi1b back to `client`
   (UI or API) when the AP is up.
 - **Stock vendor binaries** from the car/rootfs: `liblinux-head-unit.so`
-  (base SHA-256 `110481…`), `libreceiver-lib.so`, `AppProjection`, stock
-  `vbtd-51`, and the patched SPP-tap build. These are **not** in the package.
-- **Secrets**: your AP SSID/PSK, SSH key, and (for the shims) your phone's
-  AA device id / Bluetooth MAC. The package's AP PSK is a placeholder.
+  (base SHA-256 `110481…`), `libreceiver-lib.so`, `AppProjection`, and stock
+  `vbtd-51` (the SPP tap is built from it with `scripts/vbtd/mkpatch.py`).
+  These vendor files are **not** in the package.
+- **Secrets**: your AP SSID/PSK, SSH key, and (for the apphook shim) your
+  phone's AA device id. The package's AP PSK is a placeholder.
 - **Phone**: Android Auto wireless pairing already present; Wi-Fi free to
   join the car AP; Bluetooth paired. USB adb is the most reliable log setup
   during an AP test.
@@ -81,4 +83,5 @@ respective owners.
 
 ## License
 
-AGPL-3.0-only. See `LICENSE`.
+AGPL-3.0-only for this repository, except `scripts/vbtd/`, which is
+GPL-3.0-or-later (see `scripts/vbtd/COPYING`). See `LICENSE`.

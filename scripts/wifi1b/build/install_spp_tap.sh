@@ -4,7 +4,9 @@
 #   vbtd-51.patched  (or vbtd-51.spp-tap.patched /
 #                     vbtd-51.spp-tap-connectable.patched)
 #   aa_spp_bridge
-# Known-good final references: vbtd sha256 459d9147…, bridge md5 5c9e87c3…
+# Known-good taps: 7be16555… (buildable with scripts/vbtd/mkpatch.py) and
+# 459d9147… (later connectable variant from a car backup). Bridge reference:
+# 5c9e87c3….
 set -u
 SRC=${1:-/tmp/aa-deploy}
 D=/rw_data/aa

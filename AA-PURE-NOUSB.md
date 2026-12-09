@@ -47,9 +47,11 @@ Phone (AA, TCP client)
 - User-space helpers in `/rw_data/aa`:
   - `aa_relay` (source `scripts/aa/aa_relay.c`): `:5277` -> `:5278`,
     connect-on-accept, dedupe;
-  - `aa_spp_bridge` (source `scripts/wifi1b/src/aa_spp_bridge.c`): SPP/PTY
-    bridge for the WPP handshake; it carries the AP credentials to the phone;
-  - patched `vbtd-51` with the SPP tap (`/run/iap2bt/{rx,tx}`), and
+  - `aa_spp_bridge` (source `scripts/wifi1b/src/aa_spp_bridge.c`): SPP-tap
+    bridge for the WPP handshake; it reads the AP SSID/PSK from the wifi1b
+    config and the BSSID from `wlan0` at startup;
+  - patched `vbtd-51` with the SPP tap (`/run/iap2bt/{rx,tx}`), built with
+    `scripts/vbtd/mkpatch.py` from stock `vbtd-51`, and
     `aa_keepalive.sh`/`aa_autostart.sh` to re-register the SPP listener and
     restart the bridge after `vbtd` restarts;
   - `aa_ap_on_5g.sh` (fast24+sleep2): AP bring-up + relay start;
