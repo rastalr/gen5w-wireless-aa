@@ -15,6 +15,7 @@ DEPLOY.md
 TROUBLESHOOTING.md
 MANIFEST.md
 REPRODUCIBILITY.md
+INTEGRATION.md
 
 wifi1b/
   src/wifi1b_daemon.c           daemon, HTTP API, apply worker
@@ -77,7 +78,8 @@ config/
 | final connectable tap | sha256 `459d9147…` | car backup; later delta not in this repo |
 | `wifi1b_daemon` | local build | `make -C wifi1b/src` |
 | `aaprobe`, `aaclient` | local build | gcc static |
-| `AppProjection` / `libreceiver-lib` | signed vendor | extract; do not patch on disk |
+| `AppProjection` | md5 `d84b3bcacd95a8069a3d1a9fa5c3ba75` / sha256 `8f0096bcc0734d4c9766c15bac54c42f302ed7057182c2573b5ac543913960e3` | signed vendor; extract; hook `+0x91bb0` only if hash matches |
+| `libreceiver-lib` | signed vendor | extract; do not patch on disk |
 
 The hashes are references from the validated car. Builds and vendor versions
 can differ. Always back up the current files first.

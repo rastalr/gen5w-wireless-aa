@@ -39,6 +39,14 @@ All of the above succeed.
 
 Without these, only the user-space helpers and wifi1b can be built.
 
+The stock `AppProjection` used in the validated run is MD5
+`d84b3bcacd95a8069a3d1a9fa5c3ba75` / SHA-256
+`8f0096bcc0734d4c9766c15bac54c42f302ed7057182c2573b5ac543913960e3`.
+The hook preimage at `+0x91bb0` is
+`41 57 41 56 49 89 ce 41 55 49 89 d5`; the apphook writes
+`48 B8 <hook> FF E0` over those 12 bytes. If your `AppProjection` hash
+differs, do not apply the hook. See `INTEGRATION.md`.
+
 ## AA library
 
 ```sh
@@ -57,8 +65,11 @@ The validated v5 artifact was built from an earlier source revision that is
 not in this repository. The included `liblinux_appshim.c` also contains an
 optional sink-id relocation; it is inert when
 `/rw_data/aa/aa_sink_surface_id` is absent, which is the required final state.
-The built library is therefore functionally equivalent for the gate-absent
-profile but is not bit-identical to `9236fb6e…`.
+The current tree is **not** the validated `9236fb6e` artifact. It may be
+functionally close for the gate-absent profile, but it has not been validated
+on the car; re-validate a current-tree build before using it. See
+`INTEGRATION.md` for the exact hashes and the unsupported `459d9147` vbtd
+caveat.
 
 ## SPP bridge
 

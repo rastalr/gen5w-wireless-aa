@@ -40,6 +40,7 @@ components from the car/rootfs yourself (see `MANIFEST.md` and `DEPLOY.md`).
 | `TROUBLESHOOTING.md` | field failures and final fixes |
 | `MANIFEST.md` | file inventory, expected references, what is absent |
 | `REPRODUCIBILITY.md` | tested build steps, required stock files, hash caveats |
+| `INTEGRATION.md` | integrator answers: vbtd/lib hashes, AppProjection hook, validation evidence |
 | `scripts/` | AA runtime scripts, lib sources and SPP/vbtd helpers |
 | `config/` | AA systemd units |
 
