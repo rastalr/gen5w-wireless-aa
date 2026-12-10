@@ -31,8 +31,8 @@ You need the unmodified vendor files to build/rollback:
 - `vbtd-51` stock (the SPP tap is a patch on top of it).
 
 References from the validated car: pure v5 lib md5 `9236fb6e…`; relay
-`beedf6e3…`; bridge `5c9e87c3…`; buildable SPP tap `7be16555…`; final
-connectable tap `459d9147…` (car backup, later delta not in this repo).
+`beedf6e3…`; bridge `5c9e87c3…`; SPP tap `7be16555…`; connectable
+tap `459d9147…` (buildable from the same stock file).
 
 ## 2. Build wifi1b
 
@@ -153,17 +153,18 @@ The WPP handshake needs the patched `vbtd-51` SPP tap and the bridge:
 
   ```sh
   mkdir -p /tmp/aa-deploy
+  # SPP-only tap
   python3 scripts/vbtd/mkpatch.py <STOCK_VBTD_51> \
+      /tmp/aa-deploy/vbtd-51-7be.patched /tmp/aa-deploy/vbtd-7be.blobs.sh
+  # car-used connectable variant (7be + one 6-byte delta)
+  python3 scripts/vbtd/build_connectable.py <STOCK_VBTD_51> \
       /tmp/aa-deploy/vbtd-51.patched /tmp/aa-deploy/vbtd.blobs.sh
   ```
 
-  The script prints the patched hash (`7be16555…` for the pinned stock).
+  `7be16555…` restores `/run/iap2bt/{rx,tx}`. `459d9147…` is the
+  connectable variant used on the validated car; it is exactly `7be16555`
+  plus `41 0f b6 44 24 29` -> `b8 01 00 00 00 90` at `0x6ff5fd`.
   The tap exposes `/run/iap2bt/{rx,tx}`; without it stock vbtd drops SPP data.
-- The validated car later used `459d9147…`
-  (`vbtd-51.spp-tap-connectable.patched`), a connectable variant built on the
-  car. If you have that backup, use it instead; its later delta is not in this
-  repository. Otherwise use the buildable tap above; `aa_keepalive.sh` also
-  sets BT connectable.
 - Put the artifacts on the car in `/tmp/aa-deploy/`:
   `vbtd-51.patched` (or `vbtd-51.spp-tap.patched` /
   `vbtd-51.spp-tap-connectable.patched`) and `aa_spp_bridge`.

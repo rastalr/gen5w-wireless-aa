@@ -68,8 +68,8 @@ optional sink-id relocation; it is inert when
 The current tree is **not** the validated `9236fb6e` artifact. It may be
 functionally close for the gate-absent profile, but it has not been validated
 on the car; re-validate a current-tree build before using it. See
-`INTEGRATION.md` for the exact hashes and the unsupported `459d9147` vbtd
-caveat.
+`INTEGRATION.md` for the exact hashes and the reproducible `459d9147` vbtd
+build.
 
 ## SPP bridge
 
@@ -102,15 +102,22 @@ python3 scripts/vbtd/mkpatch.py \
 
 The patch is GPL-3.0-or-later; see `scripts/vbtd/README.md` and
 `scripts/vbtd/COPYING`. With the pinned stock `vbtd-51` it produces
-`7be16555…`. The validated car later used `459d9147…`, a connectable variant
-built on the car; that later delta is not in this repository. The buildable
-tap restores `/run/iap2bt/{rx,tx}`, and `aa_keepalive.sh` also calls
+`7be16555…`. The car-used `459d9147…` is reproducible as `7be16555` plus one
+6-byte change at `0x6ff5fd`:
+
+```
+41 0f b6 44 24 29  ->  b8 01 00 00 00 90
+```
+
+Build it with `scripts/vbtd/build_connectable.py`. The tap restores
+`/run/iap2bt/{rx,tx}`, and `aa_keepalive.sh` also calls
 `ListenSPP`/`setConnectable=true`.
 
 ## What is intentionally absent
 
 - Vendor binaries (`AppProjection`, stock libraries, stock `vbtd-51`).
-- The final `459d9147…` vbtd binary or its later delta.
+- The final `459d9147…` vbtd binary itself (build it with
+  `scripts/vbtd/build_connectable.py`).
 - The bit-exact v5 `9236fb6e…` artifact.
 - SSH keys, AP PSK, phone logs.
 
@@ -123,5 +130,5 @@ tap restores `/run/iap2bt/{rx,tx}`, and `aa_keepalive.sh` also calls
 | `aa_spp_bridge` | yes | no (runtime config; different revision) |
 | pure AA lib | yes, with stock base | no (source revision/placeholder) |
 | vbtd SPP tap | yes, with stock `vbtd-51` | yes for `7be16555…` |
-| final `459d9147…` vbtd | no | only from a car backup |
+| final `459d9147…` vbtd | yes, with stock `vbtd-51` | yes (`build_connectable.py`) |
 | full AA stack | no | requires vendor files + car/rootfs |

@@ -57,6 +57,7 @@ scripts/aa-lib/
 
 scripts/vbtd/
   mkpatch.py                    vbtd-51 SPP-tap patch builder
+  build_connectable.py          builds 459d9147 (7be + connectable delta)
   cave.s                        SPP-tap cave (linked at 0x490ec1)
   README.md, COPYING            attribution and GPL-3.0-or-later
 
@@ -75,7 +76,7 @@ config/
 | `aa_relay` | md5 `beedf6e3…` | `gcc -O2 -static` |
 | `aa_spp_bridge` | md5 `5c9e87c3…` (reference) | build from source; reads AP config at runtime |
 | patched `vbtd-51` (SPP tap) | sha256 `7be16555…` | `python3 scripts/vbtd/mkpatch.py` from stock `vbtd-51` |
-| final connectable tap | sha256 `459d9147…` | car backup; later delta not in this repo |
+| final connectable tap | sha256 `459d9147…` | `python3 scripts/vbtd/build_connectable.py` from stock `vbtd-51` |
 | `wifi1b_daemon` | local build | `make -C wifi1b/src` |
 | `aaprobe`, `aaclient` | local build | gcc static |
 | `AppProjection` | md5 `d84b3bcacd95a8069a3d1a9fa5c3ba75` / sha256 `8f0096bcc0734d4c9766c15bac54c42f302ed7057182c2573b5ac543913960e3` | signed vendor; extract; hook `+0x91bb0` only if hash matches |
@@ -117,6 +118,9 @@ cc -std=c11 -O2 -static -Wall -Wextra -Werror -o aa_spp_bridge \
 
 # vbtd SPP tap (stock vbtd-51 required)
 python3 scripts/vbtd/mkpatch.py <STOCK_VBTD_51> \
+    /tmp/aa-deploy/vbtd-51-7be.patched /tmp/aa-deploy/vbtd-7be.blobs.sh
+# car-used connectable variant 459d9147
+python3 scripts/vbtd/build_connectable.py <STOCK_VBTD_51> \
     /tmp/aa-deploy/vbtd-51.patched /tmp/aa-deploy/vbtd.blobs.sh
 ```
 

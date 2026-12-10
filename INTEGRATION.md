@@ -32,11 +32,28 @@ It restores `/run/iap2bt/{rx,tx}` and is the tap consumed by
 `scripts/aa/aa_spp_bridge.c`. `scripts/aa/aa_keepalive.sh` also calls
 `ListenSPP` and `setConnectable=true`.
 
-**`459d9147…`**: this was a later “spp-tap-connectable” build made on the car.
-Its source/delta was not saved, so an exact reproducible diff cannot be given.
-If you have a car backup of `459d9147`, it can be diffed against `7be16555` to
-recover the delta. Until then, use `7be16555` + `aa_keepalive.sh` and validate
-the SPP flow; it is the supported reproducible path.
+**`459d9147…`**: this is exactly `7be16555…` plus one 6-byte connectable
+change at file offset `0x6ff5fd`:
+
+```
+41 0f b6 44 24 29   ->  b8 01 00 00 00 90
+movzbl 0x29(%r12),%eax    mov $1,%eax; nop
+```
+
+It is in `VBTGapHandler::VBTGapWriteScanEnableReq`, after
+`BSA_DmSetConfigInit`; the byte goes to the config struct at `0xc6(%rsp)`.
+Forcing 1 keeps the controller connectable. Build it reproducibly with:
+
+```sh
+python3 scripts/vbtd/build_connectable.py \
+    <STOCK_VBTD_51> \
+    /tmp/aa-deploy/vbtd-51.patched \
+    /tmp/aa-deploy/vbtd.blobs.sh
+```
+
+Verified SHA-256: `459d9147735a268fb05d225f8e6b4d268985057e553404d9f80cd5bb566e2282`.
+`7be16555` alone also works with `aa_keepalive.sh` (`ListenSPP` +
+`setConnectable=true`).
 
 ## liblinux-head-unit.so
 

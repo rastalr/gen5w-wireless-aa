@@ -39,11 +39,31 @@ The stock input must be the Gen5W `vbtd-51` with SHA-256
 The script verifies the input and prints the patched SHA-256. With that stock
 file it produces the known tap `7be16555…`.
 
-**Version note**
+**Connectable variant 459d9147**
 
-The validated car later used `459d9147…`
-(`vbtd-51.spp-tap-connectable.patched`), a connectable variant built on the
-car. That later delta is not part of this directory. The buildable tap above
-restores `/run/iap2bt/{rx,tx}`; `aa_keepalive.sh` also calls `ListenSPP` and
-`setConnectable=true`. If you have the `459d9147…` backup, you can install it
-instead of rebuilding.
+The car-used `459d9147…` (`vbtd-51.spp-tap-connectable.patched`) is exactly
+`7be16555…` plus one 6-byte change at file offset `0x6ff5fd`:
+
+```
+0x6ff5fd  41 0f b6 44 24 29   ->  b8 01 00 00 00 90
+          movzbl 0x29(%r12),%eax    mov $1,%eax; nop
+```
+
+The site is in `VBTGapHandler::VBTGapWriteScanEnableReq`, after
+`BSA_DmSetConfigInit`; the byte is copied into the config struct at
+`0xc6(%rsp)`. Forcing 1 keeps the controller connectable.
+
+Build it from the same pinned stock file:
+
+```sh
+python3 scripts/vbtd/build_connectable.py \
+    <STOCK_VBTD_51> \
+    /tmp/aa-deploy/vbtd-51.patched \
+    /tmp/aa-deploy/vbtd.blobs.sh
+```
+
+Verified final SHA-256: `459d9147735a268fb05d225f8e6b4d268985057e553404d9f80cd5bb566e2282`.
+
+The SPP-only `7be16555…` tap remains supported; `aa_keepalive.sh` also calls
+`ListenSPP`/`setConnectable=true`, so it is sufficient if you do not want the
+extra connectable delta.
