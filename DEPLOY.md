@@ -4,7 +4,9 @@ This is a **guide**, not an installer. You need the car's stock vendor
 binaries and your own secrets. Replace every `<...>` placeholder. Keep the
 USB recovery stick and backups.
 
-Target: 2024 EU Ioniq 5 Gen5W (S5W_L), x86-64, rooted.
+Target: 2024 EU Ioniq 5 Gen5W **S5W_L**, firmware
+`NE_E.EUR.S5W_L.001.001.260128`, x86-64, rooted. Other firmware may have
+different offsets/hashes; verify before applying hooks.
 
 ## 0. Prerequisites/backups
 

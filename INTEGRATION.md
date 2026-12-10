@@ -8,6 +8,7 @@ about what is reproducible and what is not.
 
 | Input | Value |
 |---|---|
+| tested firmware | `NE_E.EUR.S5W_L.001.001.260128` (LG Standard GEN5 Wide, S5W_L, EU) |
 | stock `liblinux-head-unit.so` | SHA-256 `11048155923138422fa3028017172761d6b40810d344d697e87669336ec95267` |
 | stock `vbtd-51` | SHA-256 `55e21d077082e97f56fb113a1d3b216c0f2e63aa02fc4cd754a6593bc6cec9e0` |
 | stock `AppProjection` | MD5 `d84b3bcacd95a8069a3d1a9fa5c3ba75`, SHA-256 `8f0096bcc0734d4c9766c15bac54c42f302ed7057182c2573b5ac543913960e3` |

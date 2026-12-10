@@ -15,6 +15,21 @@ No compiled artifacts, private keys, AP PSK, phone logs or signed vendor
 binaries are included. Build the helpers and extract the stock vendor
 components from the car/rootfs yourself (see `MANIFEST.md` and `DEPLOY.md`).
 
+## Tested firmware
+
+This mod was validated on:
+
+- Hyundai Ioniq 5 Gen5W **S5W_L**, EU
+- head unit: LG `Standard GEN5 Wide`
+- firmware: **`NE_E.EUR.S5W_L.001.001.260128`** (reported by the phone as
+  `S5W_L.001.001.260128`, build `260128`)
+- CPU/kernel: x86-64, Linux `4.1.27-abl`
+
+The hashes and patch offsets in this repository are pinned to this firmware.
+Other firmware versions may have different `AppProjection`,
+`liblinux-head-unit.so` or `vbtd-51` layouts. Verify the pinned hashes and the
+`+0x91bb0` preimage before applying any hook.
+
 ## Validated final profile
 
 - Car boots with **`/rw_data/aa/aa_autostart_enable` absent** (gate off);

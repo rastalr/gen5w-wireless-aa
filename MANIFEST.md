@@ -1,5 +1,9 @@
 # Manifest — what is in the package, what is not
 
+Validated target: Hyundai Ioniq 5 Gen5W S5W_L, EU firmware
+`NE_E.EUR.S5W_L.001.001.260128` (LG Standard GEN5 Wide, x86-64, Linux
+4.1.27-abl). Hashes/offsets are pinned to this firmware.
+
 This package is **text only**. It contains no `.so`, ELF, `.zip`, `.gz`,
 patched binaries, signing material, SSH private keys, AP PSK, or phone logs.
 The archive itself is a transport container; its contents are docs, scripts
