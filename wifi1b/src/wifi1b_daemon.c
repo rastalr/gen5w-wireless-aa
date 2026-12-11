@@ -3385,7 +3385,9 @@ static bool carplay_fw_open(void)
      * widen a stock/global chain or another interface. */
     bool ok = true;
     const int udp[] = {67, 5353, 5020, 6000, 6003, 6011};
-    const int tcp[] = {5000, 5001, 6030, 7000};
+    /* 5277 = AA relay (phone -> HU).  The AA core stays on loopback :5278,
+     * so it needs no inbound rule; the relay is the only exposed listener. */
+    const int tcp[] = {5000, 5001, 6030, 7000, 5277};
     for (size_t i = 0; i < sizeof(udp)/sizeof(udp[0]); i++) if (!fw_port_add("udp", udp[i])) ok = false;
     for (size_t i = 0; i < sizeof(tcp)/sizeof(tcp[0]); i++) if (!fw_port_add("tcp", tcp[i])) ok = false;
 

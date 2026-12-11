@@ -56,6 +56,35 @@ Verified SHA-256: `459d9147735a268fb05d225f8e6b4d268985057e553404d9f80cd5bb566e2
 `7be16555` alone also works with `aa_keepalive.sh` (`ListenSPP` +
 `setConnectable=true`).
 
+## Field integration pitfalls (three stacked causes)
+
+An integrator bringing the same AA path onto their own Wi-Fi/AP daemon hit a
+failure that looked like one AA bug but was three independent layers. Check
+them in this order.
+
+1. **SDP/AA record must be registered after vbtd is up.** Registering
+   `ListenSPP` from an `LD_PRELOAD` constructor runs during vbtd's own startup
+   and is lost when vbtd finishes initialising; the phone then discovers
+   A2DP/AVRCP/HFP/MAP but never the AA UUID and never opens RFCOMM. Re-issue
+   `ListenSPP` against the running vbtd from an external keepalive (this
+   package: `aa_keepalive.sh`, which registers on every vbtd PID change) and
+   keep `setConnectableAttribute true`.
+2. **The firewall must accept TCP 5277 from the AP subnet.** With the stock
+   `INPUT DROP`, the phone can join the AP and show "Connected via Android
+   Auto" while no TCP session reaches the relay. `wifi1b` opens `5277` in its
+   own `WIFI1B_APP_CP` chain; if you use another AP daemon, add the rule
+   yourself. The core is on `127.0.0.1:5278` (loopback), so no inbound 5278
+   rule is required.
+3. **A black screen is usually the UI, not AA.** `AppHomeScreen` can crash on
+   a null QML engine in its show path, and the app manager then never launches
+   it; `weston` can abort on a pixman assert with the DRM backend (headless
+   stays stable but frameless). Transport can be fully up while the screen
+   stays black. Check `pidof AppHomeScreen`, the Weston log and the 4010
+   surface before touching the AA path; restart the UI or reboot.
+
+Once 1 and 2 are fixed and the surface is up, the session connects and stays
+up.
+
 ## Why this profile does not need `:5288`
 
 The native-receiver projects (MurzzZ, NDG) enable the vendor's factory

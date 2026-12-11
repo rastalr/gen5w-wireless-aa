@@ -64,16 +64,20 @@ bring-up; do not patch driver/firmware.
 Check in order:
 
 1. AP is 5180 (`ap_frequency` in `status.json`; `ap_5g_retry.log` final).
-2. Relay is running and listening: `pidof aa_relay`,
+2. Firewall accepts TCP 5277 from the AP subnet. The stock `INPUT` policy is
+   DROP: check `iptables -S INPUT` and `iptables -S WIFI1B_APP_CP`. wifi1b
+   opens 5277 when the AP starts; with another AP daemon add the rule. The
+   core `:5278` is loopback-only and needs no inbound rule.
+3. Relay is running and listening: `pidof aa_relay`,
    `grep :149D /proc/net/tcp`; `/tmp/aa_relay.log` shows `listening on
    5277 -> 5278`.
-3. Phone actually joined `IONIQ5-AP` and got `10.42.0.10`; no wireless adb
+4. Phone actually joined `IONIQ5-AP` and got `10.42.0.10`; no wireless adb
    pinned to the home Wi-Fi. Use USB adb or on-phone logcat.
-4. On phone accept, the relay log should show `accept from 10.42.…`,
+5. On phone accept, the relay log should show `accept from 10.42.…`,
    `core connected`; then the core log `init()`, `VERSION_REQUEST`.
-5. If the relay logs `core connect failed`, the core listener is down
+6. If the relay logs `core connect failed`, the core listener is down
    (`listener5278=0`); reboot/ignition (see B).
-6. If `accept`/`core connected` but no `VERSION_REQUEST`, check the core log
+7. If `accept`/`core connected` but no `VERSION_REQUEST`, check the core log
    and `aaprobe` (`mGalReceiver`, `mTransport`); the core may be warm/stale.
 
 ## F. SSH `192.168.88.5` is gone
@@ -142,3 +146,19 @@ phone; the AP/relay stayed up. This is not the hard failure case:
 - if AA does not return, check `listener5278`/the core; restart the AP/core;
 - reboot only for a stale 4010 surface or a core that did not start after an
   `AppProjection` restart (gate absent).
+
+## M. Screen stays black although transport is up
+
+This is normally the home screen, not AA:
+
+- `AppHomeScreen` can crash on a null QML engine in its show path; the app
+  manager then never launches it. Check `pidof AppHomeScreen`, `ps` and its
+  log for a crash/restart loop.
+- `weston` can abort on a pixman assert with the DRM backend; headless output
+  stays stable but frameless. Check the Weston log and
+  `dmesg | grep -i pixman`.
+- AA can be fully connected meanwhile: the relay shows `core connected`, the
+  core log reaches `VIDEO_SETUP`, and `listener5278=1`.
+
+Check the UI first, then restart the UI/`AppProjection` or reboot. Do not
+reinstall the AA path because of a black screen.
