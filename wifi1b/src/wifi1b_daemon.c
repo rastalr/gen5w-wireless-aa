@@ -313,15 +313,45 @@ static void redact_secret(char *buf, const char *secret);
 
 /* The systemd unit appends stderr to daemon.log and the wpa_supplicant child
  * appends its stdout/stderr to wpa_supplicant.log.  Both writers keep their
- * descriptor across a rename, so the cap must truncate in place: a rename
- * would leave them writing to an unlinked inode, leaking the space instead of
- * freeing it.  /rw_data is a 1.2 GB partition and this daemon is the largest
- * writer on it, so every append path is capped. */
+ * descriptor across a rename, so a plain rename would leave them writing to an
+ * unlinked inode, leaking the space instead of freeing it.  Copy the current
+ * segment to "<path>.1" (one bounded generation) and truncate in place, which
+ * keeps the previous ~1 MB of history available to the drive logger.
+ * /rw_data is a 1.2 GB partition and this daemon is the largest writer on it,
+ * so every append path is capped. */
 static void log_cap(const char *path)
 {
     struct stat st;
     if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode) ||
         st.st_size <= LOG_MAX_BYTES) return;
+
+    char old[512];
+    snprintf(old, sizeof(old), "%s.1", path);
+    int in = open(path, O_RDONLY | O_CLOEXEC);
+    if (in >= 0) {
+        unlink(old);
+        int out = open(old, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+        bool copied = false;
+        if (out >= 0) {
+            char buf[65536];
+            copied = true;
+            ssize_t r;
+            while ((r = read(in, buf, sizeof(buf))) > 0) {
+                ssize_t off = 0;
+                while (off < r) {
+                    ssize_t w = write(out, buf + off, (size_t)(r - off));
+                    if (w <= 0) { copied = false; break; }
+                    off += w;
+                }
+                if (!copied) break;
+            }
+            if (r < 0) copied = false;
+            close(out);
+        }
+        close(in);
+        if (!copied) unlink(old);
+    }
+
     int fd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC);
     if (fd >= 0) close(fd);
 }
@@ -866,19 +896,41 @@ static void wlan_link(char *ssid, size_t ssid_n, int *signal)
     }
 }
 
-/* Count AP clients. */
+/* Count AP clients.  The dhd driver on Gen5W answers `iw station dump` with
+ * an empty body, so fall back to the neighbour table: an AA/CarPlay client
+ * keeps a reachable ARP entry while traffic is flowing. */
+static int ap_clients_arp(void)
+{
+    FILE *f = fopen("/proc/net/arp", "r");
+    if (!f) return 0;
+    char line[512];
+    int n = 0;
+    if (!fgets(line, sizeof(line), f)) { fclose(f); return 0; }
+    while (fgets(line, sizeof(line), f)) {
+        char ip[64], hw[32], mask[32], dev[32];
+        unsigned flags = 0;
+        if (sscanf(line, "%63s 0x%x %31s %31s %31s", ip, &flags, hw, mask, dev) == 5 &&
+            !strcmp(dev, "wlan0") && (flags & 0x2) &&
+            strcmp(hw, "00:00:00:00:00:00"))
+            n++;
+    }
+    fclose(f);
+    return n;
+}
+
 static int ap_clients(void)
 {
     char buf[8192];
-    if (sh_out(buf, sizeof(buf), "iw dev wlan0 station dump 2>/dev/null") != 0)
-        return 0;
-    int n = 0;
-    char *p = buf;
-    while ((p = strstr(p, "Station "))) {
-        n++;
-        p += 8;
+    if (sh_out(buf, sizeof(buf), "iw dev wlan0 station dump 2>/dev/null") == 0) {
+        int n = 0;
+        char *p = buf;
+        while ((p = strstr(p, "Station "))) {
+            n++;
+            p += 8;
+        }
+        if (n > 0) return n;
     }
-    return n;
+    return ap_clients_arp();
 }
 
 /* The configured identifier is diagnostic data, never broadcast evidence. */

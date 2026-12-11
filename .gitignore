@@ -1,4 +1,6 @@
 # Build outputs
+wifi1b/src/wifi1b_daemon
+wifi1b/src/wifi1b_qmlpatch
 scripts/wifi1b/src/wifi1b_daemon
 scripts/wifi1b/src/wifi1b_qmlpatch
 *.o
