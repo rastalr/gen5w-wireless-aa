@@ -56,6 +56,25 @@ Verified SHA-256: `459d9147735a268fb05d225f8e6b4d268985057e553404d9f80cd5bb566e2
 `7be16555` alone also works with `aa_keepalive.sh` (`ListenSPP` +
 `setConnectable=true`).
 
+## Why this profile does not need `:5288`
+
+The native-receiver projects (MurzzZ, NDG) enable the vendor's factory
+`TcpServer :5288` from inside `AppProjection`. NDG's
+`evidence/vbtd-aa-spp-gate.md` shows why it is closed on stock `260128`:
+`PersistenceInterface::GetSupportWirelessAA()` is a stub returning 0, and
+`DeviceManager::startTcpConnection()` is only reached after
+`setWifiConnectionInfo()`.
+
+This profile does not open `:5288` and does not ptrace the app. The patched
+`liblinux-head-unit.so` brings the core's transport listener up on `:5278`;
+the relay listens on `:5277` for the phone and connects to the core on `:5278`.
+The phone therefore reaches the same core through a user-space relay. The
+`GetSupportWirelessAA` stub and the factory `:5288` gate are irrelevant here.
+
+Do not combine this with a native-receiver injector: two APs on `wlan0` and the
+patched `vbtd`/`liblinux-head-unit.so` make byte-guarded hooks refuse by
+design.
+
 ## liblinux-head-unit.so
 
 The validated artifact is:

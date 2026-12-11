@@ -45,6 +45,31 @@ Other firmware versions may have different `AppProjection`,
   `ivi_errors=0`). A fresh reboot resets a stale IVI surface; a normal phone
   reconnect can recover after a drop.
 
+## Relationship to other Gen5W projects
+
+This package is independent and includes no code from the projects below. They
+are listed because they pin the same `260128` binaries and because their
+findings explain why this profile takes a different route.
+
+- **cohaolain/ndg** — RAM-only Gen5W toolkit (Inster, `260128`). Its
+  wireless-AA module is a different architecture: `ptrace`/`dlopen` into
+  `AppProjection`, the factory `:5288` TcpServer enabled from inside the
+  process, its own AP, and a vbtd SPP/WPP bridge. Its
+  `evidence/vbtd-aa-spp-gate.md` confirms on the same binaries that
+  `PersistenceInterface::GetSupportWirelessAA()` is an empty stub, so the
+  factory `:5288` server does not start unless it is forced. This profile does
+  not use `:5288`: the patched lib brings the core's transport listener up on
+  `:5278`, and a plain relay accepts the phone on `:5277`.
+- **Fidel10/ioniq5-gen5w-car-tweaks** — AP/BT transport research; its
+  documented chain stops at the `:5288` gate.
+- **MurzzZ/gen5w_l-s5w_l** — native-receiver design (inject `projection.so`,
+  cold-start AA, factory `:5288`).
+- **nickles-lee/hkg_SCOURGE** — launcher and platform tooling.
+
+Do not run two AA paths on one car. Two APs on `wlan0`, and a patched `vbtd`
+or `liblinux-head-unit.so`, make the byte-guarded native injectors refuse.
+Pick one path.
+
 ## Package contents
 
 | File | Purpose |
