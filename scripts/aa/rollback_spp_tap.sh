@@ -17,6 +17,8 @@ if [ -f "$D/aa_spp_bridge.pid" ]; then
 fi
 log "bridge stopped"
 
+# Symlink/real-file restore mirrors the iap2_bridge.sh.in workaround for
+# vbtd's private mount namespace (LocalPaperAI/ioniq6-carplay).
 B=$(ls -dt "$D"/backup-* 2>/dev/null | head -1)
 if [ -n "$B" ] && [ -f "$B/vbtd.state" ]; then
     state=$(cat "$B/vbtd.state")

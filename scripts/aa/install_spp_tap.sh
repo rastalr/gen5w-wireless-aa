@@ -51,6 +51,11 @@ chmod 755 "$D/aa_spp_bridge"
 sleep 1
 log "bridge=$(pidof aa_spp_bridge) fifos=$(ls -l /run/iap2bt 2>/dev/null | tr '\n' ' ')"
 
+# Real-file /tmp/vbtd install (copy -> chsmack -> atomic mv): follows the
+# iap2_bridge.sh.in workaround for vbtd's private mount namespace from
+# LocalPaperAI/ioniq6-carplay (templates/iap2_bridge.sh.in). The upstream
+# ioniq5-mods approach bind-mounted over /app/bin/vbtd-51, which the systemd
+# service cannot see inside its namespace; a real file at /tmp/vbtd is.
 log "=== install patched vbtd as a real /tmp/vbtd ==="
 cp -f "$VBTD" /tmp/vbtd.new || exit 3
 chmod 755 /tmp/vbtd.new

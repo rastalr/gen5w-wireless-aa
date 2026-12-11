@@ -64,6 +64,13 @@ findings explain why this profile takes a different route.
   documented chain stops at the `:5288` gate.
 - **MurzzZ/gen5w_l-s5w_l** — native-receiver design (inject `projection.so`,
   cold-start AA, factory `:5288`).
+- **LocalPaperAI/ioniq6-carplay** — sibling Gen5W CarPlay/iAP2 work. Its
+  `templates/iap2_bridge.sh.in` documents the real-file `/tmp/vbtd` workaround
+  used by `scripts/aa/install_spp_tap.sh`: a bind mount over
+  `/app/bin/vbtd-51` is invisible to `vbtd.service` inside its private mount
+  namespace, so the patched binary is staged as `/tmp/vbtd.new`, labelled
+  `App::bluetooth` / `_`, then atomically renamed. The earlier upstream
+  `ioniq5-mods` tree used the bind mount.
 - **nickles-lee/hkg_SCOURGE** — launcher and platform tooling.
 
 Do not run two AA paths on one car. Two APs on `wlan0`, and a patched `vbtd`
