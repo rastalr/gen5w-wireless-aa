@@ -194,3 +194,24 @@ Procedure:
    AppEarlyCamera, AppHomeScreen, AppLauncher, Weston, AppProjection.
 5. If the camera is still black on a clean stock boot, investigate it as a
    separate stock/UI issue before resuming AA.
+
+## O. Activating a new `wifi1b_daemon`
+
+Do not `systemctl restart wifi1b-daemon` over the client-mode Wi-Fi link. On
+2026-12-11 the restart dropped `wlan0` and the daemon took about five minutes
+to reassociate (17:51 → 17:56); SSH was gone for the whole window and looked
+like a hard failure.
+
+Safe procedure:
+
+1. Copy the new binary to `/rw_data/wifi1b/wifi1b_daemon.new` and verify its
+   SHA-256.
+2. Reboot the head unit (or swap while the AP is up, never while SSH depends on
+   client mode).
+3. After boot verify `sha256sum /rw_data/wifi1b/wifi1b_daemon`, that the
+   service is active, `mode=client`, and the DHCP address.
+4. Keep `/rw_data/wifi1b/wifi1b_daemon.pre-<UTC>` until the new build is
+   validated.
+
+The guarded swap helper (`/rw_data/aa/wifi1b_swap_daemon.sh`) refuses
+`mode=client` unless `/rw_data/aa/wifi1b_swap_allow_client` exists.

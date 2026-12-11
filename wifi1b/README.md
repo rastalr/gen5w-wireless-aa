@@ -150,7 +150,20 @@ See `../AA-PURE-NOUSB.md` for the bridge, WPP and AP-credential flow.
    the boot service.
 6. Keep the sample placeholders; never commit a real PSK.
 
-## 8. Validation/limits
+## 8. Logging and AP client count
+
+- `daemon.log` and `wpa_supplicant.log` are capped at 1 MiB. At the cap the
+  daemon copies the segment to `<path>.1`, then truncates in place; the drive
+  logger collects both. Older builds truncated in place and could lose the
+  whole drive window.
+- The dhd driver answers `iw dev wlan0 station dump` with an empty body, so
+  `ap_clients` falls back to complete ARP entries on `wlan0`. A DHCP lease
+  alone is not proof of a connected client, but `ap_clients=0` with a live
+  lease is not authoritative either.
+- The AP firewall opens TCP 5277 (AA relay) in its owned `WIFI1B_APP_CP`
+  chain. The AA core stays on `127.0.0.1:5278`, so it needs no inbound rule.
+
+## 9. Validation/limits
 
 - Boot autostart: AP up at boot, relay after 5180, phone AA automatically;
   AP start->5180 = 35 s; 15-minute AA session stable.
