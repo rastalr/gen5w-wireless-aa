@@ -81,6 +81,13 @@ them in this order.
    stays stable but frameless). Transport can be fully up while the screen
    stays black. Check `pidof AppHomeScreen`, the Weston log and the 4010
    surface before touching the AA path; restart the UI or reboot.
+4. **A full launcher restart can black the 360 camera.** On the same platform
+   a stock `ApplicationLauncher` restart alone took the camera down with no AA
+   code loaded; a targeted AppProjection-only restart (app ID 110) did not.
+   Use targeted restarts for install/restore, recover with a full reboot with
+   AA disabled, and verify the camera before the next trial. Factory surface
+   `4010` is the playerengine/GStreamer identity; do not invent a replacement
+   surface ID.
 
 Once 1 and 2 are fixed and the surface is up, the session connects and stays
 up.

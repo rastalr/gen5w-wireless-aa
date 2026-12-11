@@ -27,6 +27,17 @@ Fixes:
 3. Repeated sessions in one boot can leave a stale surface/TcpServer list;
    reboot/ignition between pure sessions.
 
+Field note from the same `260128` platform: `4010` is the factory
+`playerengine`/GStreamer identity, separate from AppCamera (`2080`),
+AppEarlyCamera (`5000`) and the AppProjection Qt surface (`2110`). A collision
+is therefore more likely a duplicate video-sink start or an unreleased
+playerengine surface than a direct camera-ID clash. Do not pick a replacement
+ID. Also do not use a full `ApplicationLauncher` restart as a workaround: a
+full launcher restart alone has blacked the 360 camera on stock, while a
+targeted AppProjection-only restart (app ID 110) kept AppCamera,
+AppEarlyCamera, AppHomeScreen, AppLauncher and Weston alive. Recover a black
+camera with a full reboot, AA disabled, and verify it before the next trial.
+
 ## B. `AppProjection` restart leaves `listener5278=0` / AA never starts
 
 With the gate absent, a restart in client mode may not start the vendor AA
@@ -162,3 +173,24 @@ This is normally the home screen, not AA:
 
 Check the UI first, then restart the UI/`AppProjection` or reboot. Do not
 reinstall the AA path because of a black screen.
+
+## N. 360 camera stays black after a launcher restart or an AA trial
+
+Field report from the same `260128` platform: with stock hashes verified, no AA
+runtime and no gate, one full `ApplicationLauncher` restart reproduced a black
+360 camera view; the owner could still exit to Home. AppCamera, AppHomeScreen
+and AppProjection had new PIDs; Weston and the boot ID were unchanged. A
+targeted AppProjection-only restart (app ID 110) replaced only AppProjection
+and the camera worked normally. This makes the launcher-restart path, not AA
+transport, the prime suspect.
+
+Procedure:
+
+1. Stop AA work and reboot the HU with AA disabled.
+2. Verify the 360 camera on the stock boot before any AA trial.
+3. For install/restore use a targeted AppProjection restart (app ID 110), not
+   a full `ApplicationLauncher` restart.
+4. Record PIDs and the boot ID across the operation: AppCamera,
+   AppEarlyCamera, AppHomeScreen, AppLauncher, Weston, AppProjection.
+5. If the camera is still black on a clean stock boot, investigate it as a
+   separate stock/UI issue before resuming AA.
